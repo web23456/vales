@@ -716,11 +716,20 @@
 
         <div class="form-group">
           <label for="m-pago"><span class="icon-placeholder dynamic-emoji">✨</span> Método de pago:</label>
-          <select id="m-pago" required>
+          <select id="m-pago" onchange="toggleOpcionToque('m')" required>
             <option value="USD">USD</option>
             <option value="Moneda nacional 10 pesos por encima del toque">Moneda nacional 10 pesos por encima del toque</option>
             <option value="Mixta USD MN">Mixta USD MN</option>
           </select>
+        </div>
+
+        <!-- Opción Precio del Toque (Dinámica si es Moneda Nacional) -->
+        <div id="m-toque-container" class="form-group" style="display:none; background: rgba(212, 175, 55, 0.08); border: 1px dashed var(--gold); border-radius: 12px; padding: 12px;">
+          <label for="m-toque" style="color:var(--gold); font-size:0.92rem; font-weight:700;">
+            📈 Precio del toque (Valor del dólar en el mercado):
+          </label>
+          <input type="number" id="m-toque" placeholder="Ej: 350 o 360" step="any" oninput="recalcularPreciosYTotales('m')" style="padding:12px; margin-top:5px;">
+          <small style="color:#aaa; font-size:0.8rem; margin-top:4px; display:block;">Los precios de los artículos en USD se multiplicarán por esta tasa para convertirlos a Moneda Nacional (CUP).</small>
         </div>
 
         <div class="form-group">
@@ -820,11 +829,20 @@
 
         <div class="form-group">
           <label for="r-pago"><span class="icon-placeholder dynamic-emoji">✨</span> Método de pago:</label>
-          <select id="r-pago" required>
+          <select id="r-pago" onchange="toggleOpcionToque('r')" required>
             <option value="USD">USD</option>
             <option value="Moneda nacional 10 pesos por encima del toque">Moneda nacional 10 pesos por encima del toque</option>
             <option value="Mixta USD MN">Mixta USD MN</option>
           </select>
+        </div>
+
+        <!-- Opción Precio del Toque (Dinámica si es Moneda Nacional) -->
+        <div id="r-toque-container" class="form-group" style="display:none; background: rgba(212, 175, 55, 0.08); border: 1px dashed var(--gold); border-radius: 12px; padding: 12px;">
+          <label for="r-toque" style="color:var(--gold); font-size:0.92rem; font-weight:700;">
+            📈 Precio del toque (Valor del dólar en el mercado):
+          </label>
+          <input type="number" id="r-toque" placeholder="Ej: 350 o 360" step="any" oninput="recalcularPreciosYTotales('r')" style="padding:12px; margin-top:5px;">
+          <small style="color:#aaa; font-size:0.8rem; margin-top:4px; display:block;">Los precios de los artículos en USD se multiplicarán por esta tasa para convertirlos a Moneda Nacional (CUP).</small>
         </div>
 
         <div class="form-group">
@@ -1202,50 +1220,78 @@
       }
     }
 
+    // Muestra u oculta el input de tasa del Toque según el método de pago seleccionado
+    function toggleOpcionToque(prefix) {
+      const pSel = document.getElementById(`${prefix}-pago`).value;
+      const cToque = document.getElementById(`${prefix}-toque-container`);
+      const esMN = pSel.toLowerCase().includes('nacional');
+      cToque.style.display = esMN ? 'block' : 'none';
+      recalcularPreciosYTotales(prefix);
+    }
+
     // Recalcula la suma de los precios de todos los artículos individuales y actualiza el total
     function recalcularPreciosYTotales(prefix) {
       const container = document.getElementById(`${prefix}-pedidos-container`);
       let sumaUSD = 0;
-      let preciosValidos = [];
+      let preciosValidosUSD = [];
 
       container.querySelectorAll('.pedido-item').forEach(item => {
         const cant = parseFloat(item.querySelector('.dyn-cant').value) || 1;
         const pUnit = parseFloat(item.querySelector('.dyn-precio-unit').value) || 0;
         if (pUnit > 0) {
           sumaUSD += (cant * pUnit);
-          preciosValidos.push(pUnit);
+          preciosValidosUSD.push(pUnit);
         }
       });
 
+      const pSel = document.getElementById(`${prefix}-pago`).value;
+      const esMN = pSel.toLowerCase().includes('nacional');
+      const tasaToque = parseFloat(document.getElementById(`${prefix}-toque`).value) || 0;
+
       const campoPrecioArt = document.getElementById(`${prefix}-precio`);
+
       if (sumaUSD > 0) {
-        if (preciosValidos.length > 1) {
-          // Mostrar desglose y total sumado
-          campoPrecioArt.value = preciosValidos.join(', ') + ' (Total: ' + sumaUSD + ' USD)';
+        if (esMN && tasaToque > 0) {
+          let sumaCUP = sumaUSD * tasaToque;
+          let preciosCUP = preciosValidosUSD.map(p => Math.round(p * tasaToque));
+          if (preciosCUP.length > 1) {
+            campoPrecioArt.value = `${preciosCUP.join(', ')} CUP (Total: ${sumaCUP.toLocaleString('es-ES')} CUP @ ${tasaToque})`;
+          } else {
+            campoPrecioArt.value = `${sumaCUP.toLocaleString('es-ES')} CUP (@ ${tasaToque})`;
+          }
         } else {
-          campoPrecioArt.value = sumaUSD + ' USD';
+          if (preciosValidosUSD.length > 1) {
+            campoPrecioArt.value = preciosValidosUSD.join(', ') + ' (Total: ' + sumaUSD + ' USD)';
+          } else {
+            campoPrecioArt.value = sumaUSD + ' USD';
+          }
         }
       }
 
       if (prefix === 'm') {
         recalcularTotalMensajeria();
       } else {
-        document.getElementById('r-total').value = sumaUSD > 0 ? (sumaUSD + ' USD') : campoPrecioArt.value;
+        if (esMN && tasaToque > 0 && sumaUSD > 0) {
+          let sumaCUP = sumaUSD * tasaToque;
+          document.getElementById('r-total').value = `${sumaCUP.toLocaleString('es-ES')} CUP`;
+        } else {
+          document.getElementById('r-total').value = sumaUSD > 0 ? (sumaUSD + ' USD') : campoPrecioArt.value;
+        }
       }
     }
 
-    // Cálculo automático de total para mensajería (Incluye Dinero a Devolver y separa Dólar de CUP)
+    // Cálculo automático de total para mensajería (Incluye Dinero a Devolver y convierte a Toque/MN si aplica)
     function recalcularTotalMensajeria() {
       const container = document.getElementById('m-pedidos-container');
       let sumaArtUSD = 0;
-      let preciosArray = [];
+      let preciosArrayUSD = [];
 
       container.querySelectorAll('.pedido-item').forEach(item => {
         const cant = parseFloat(item.querySelector('.dyn-cant').value) || 1;
         const pUnit = parseFloat(item.querySelector('.dyn-precio-unit').value) || 0;
         if (pUnit > 0) {
           sumaArtUSD += (cant * pUnit);
-          preciosArray.push(pUnit);
+          preciosArrayUSD.push(pUnit);
         }
       });
 
@@ -1255,6 +1301,10 @@
         const numArt = parseFloat(precioArtStr.replace(/[^\d.]/g, ''));
         if (!isNaN(numArt)) sumaArtUSD = numArt;
       }
+
+      const pSel = document.getElementById('m-pago').value;
+      const esMN = pSel.toLowerCase().includes('nacional');
+      const tasaToque = parseFloat(document.getElementById('m-toque').value) || 0;
 
       // Dinero a devolver (ej: "5 usd", "5", "10", "no")
       const devolverStr = document.getElementById('m-devolver').value.trim();
@@ -1273,30 +1323,58 @@
 
       const campoTotal = document.getElementById('m-total');
 
-      // Total en dólares = Artículos + Dinero a Devolver que el cliente debe entregar
-      let totalUSD = sumaArtUSD + devolverUSD;
-
-      // Generar desglose si hay dinero a devolver
-      let detalleUSD = "";
-      if (devolverUSD > 0 && preciosArray.length > 0) {
-        // Formato solicitado: "25,30 mas 5 d ( Total: 60 USD )"
-        detalleUSD = `${preciosArray.join(',')} mas ${devolverUSD} d ( Total: ${totalUSD} USD )`;
-      } else if (devolverUSD > 0 && sumaArtUSD > 0) {
-        detalleUSD = `${sumaArtUSD} mas ${devolverUSD} d ( Total: ${totalUSD} USD )`;
-      } else {
-        detalleUSD = `${totalUSD} USD`;
-      }
-
-      if (totalUSD > 0 && numMen > 0) {
-        if (monMen === 'USD') {
-          campoTotal.value = `${totalUSD + numMen} USD`;
+      if (esMN && tasaToque > 0) {
+        // Modo Moneda Nacional con tasa del Toque
+        let artCUP = Math.round(sumaArtUSD * tasaToque);
+        let devCUP = Math.round(devolverUSD * tasaToque);
+        let totalCUP = artCUP + devCUP;
+        
+        let detalleCUP = "";
+        let preciosArrayCUP = preciosArrayUSD.map(p => Math.round(p * tasaToque));
+        if (devCUP > 0 && preciosArrayCUP.length > 0) {
+          detalleCUP = `${preciosArrayCUP.join(',')} mas ${devCUP} d ( Total: ${totalCUP.toLocaleString('es-ES')} CUP )`;
+        } else if (devCUP > 0 && artCUP > 0) {
+          detalleCUP = `${artCUP} mas ${devCUP} d ( Total: ${totalCUP.toLocaleString('es-ES')} CUP )`;
         } else {
-          campoTotal.value = `${detalleUSD} más ${numMen} ${monMen}`;
+          detalleCUP = `${totalCUP.toLocaleString('es-ES')} CUP`;
         }
-      } else if (totalUSD > 0 && numMen === 0) {
-        campoTotal.value = detalleUSD;
-      } else if (totalUSD === 0 && numMen > 0) {
-        campoTotal.value = `${numMen} ${monMen}`;
+
+        if (totalCUP > 0 && numMen > 0) {
+          if (monMen === 'USD') {
+            campoTotal.value = `${detalleCUP} más ${numMen} USD`;
+          } else {
+            // Ambos en moneda nacional (CUP / MN): se suman en el total
+            let granTotalCUP = totalCUP + numMen;
+            campoTotal.value = `${detalleCUP} más ${numMen} ${monMen} = ${granTotalCUP.toLocaleString('es-ES')} CUP`;
+          }
+        } else if (totalCUP > 0 && numMen === 0) {
+          campoTotal.value = detalleCUP;
+        } else if (totalCUP === 0 && numMen > 0) {
+          campoTotal.value = `${numMen} ${monMen}`;
+        }
+      } else {
+        // Modo estándar USD
+        let totalUSD = sumaArtUSD + devolverUSD;
+        let detalleUSD = "";
+        if (devolverUSD > 0 && preciosArrayUSD.length > 0) {
+          detalleUSD = `${preciosArrayUSD.join(',')} mas ${devolverUSD} d ( Total: ${totalUSD} USD )`;
+        } else if (devolverUSD > 0 && sumaArtUSD > 0) {
+          detalleUSD = `${sumaArtUSD} mas ${devolverUSD} d ( Total: ${totalUSD} USD )`;
+        } else {
+          detalleUSD = `${totalUSD} USD`;
+        }
+
+        if (totalUSD > 0 && numMen > 0) {
+          if (monMen === 'USD') {
+            campoTotal.value = `${totalUSD + numMen} USD`;
+          } else {
+            campoTotal.value = `${detalleUSD} más ${numMen} ${monMen}`;
+          }
+        } else if (totalUSD > 0 && numMen === 0) {
+          campoTotal.value = detalleUSD;
+        } else if (totalUSD === 0 && numMen > 0) {
+          campoTotal.value = `${numMen} ${monMen}`;
+        }
       }
     }
 
@@ -2050,6 +2128,7 @@
         } else {
           pSel.value = 'USD';
         }
+        toggleOpcionToque(pref);
       }
 
       if (tipoVale === 'mensajeria') {
