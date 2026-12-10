@@ -933,27 +933,43 @@
     </div>
   </div>
 
+  <!-- Catálogo precargado de productos (extraído de Gestores Bot, 100% offline) -->
+  <datalist id="catalogo-productos"></datalist>
+
   <!-- Modal Importar y Corregir Vale -->
   <div id="modal-importar" class="modal-overlay">
-    <div class="modal-box" style="max-width: 580px; max-height: 90vh; overflow-y: auto;">
+    <div class="modal-box" style="max-width: 600px; max-height: 92vh; overflow-y: auto;">
       <button class="modal-close" onclick="cerrarModalImportar()">×</button>
-      <h3>📥 Importar y Corregir Vale</h3>
+      <h3>📥 Pegar, Corregir y Desglosar Vale</h3>
       <p style="color:#aaa; font-size:0.85rem; margin-bottom:15px; text-align:center;">
-        Pega el texto del vale copiado de WhatsApp. Nuestro algoritmo limpiará la cabecera de chat, normalizará teléfonos cubanos, fechas, precios y corregirá faltas de ortografía automáticamente.
+        Pega el texto del vale copiado de WhatsApp. Aplica corrección ortográfica inteligente (catálogo de Gestores), corrige el diseño oficial y desglosa todo en la planilla automáticamente.
       </p>
       <div class="form-group">
         <label for="import-raw-text">Texto copiado de WhatsApp:</label>
-        <textarea id="import-raw-text" style="width:100%; min-height:220px; padding:12px; border-radius:10px; border:2px solid #444; background:#181818; color:#fff; font-family:monospace; font-size:0.9rem; resize:vertical; box-sizing:border-box;" placeholder="Ejemplo:&#10;[17/10 4:37 p. m.] +53 5 1349671: 📝Factura...&#10;Fecha: 17.10.26&#10;Nombre del Cliente: ..."></textarea>
+        <textarea id="import-raw-text" style="width:100%; min-height:180px; padding:12px; border-radius:10px; border:2px solid #444; background:#181818; color:#fff; font-family:monospace; font-size:0.9rem; resize:vertical; box-sizing:border-box;" placeholder="Ejemplo:&#10;[17/10 4:37 p. m.] +53 5 1349671: 📝Factura...&#10;Fecha: 17.10.26&#10;Nombre del Cliente: ..."></textarea>
       </div>
 
-      <div id="import-corrections-log" style="display:none; background:#111; border:1px solid #d4af37; border-radius:10px; padding:12px; margin-bottom:15px; max-height:160px; overflow-y:auto;">
+      <div id="import-corrections-log" style="display:none; background:#111; border:1px solid #d4af37; border-radius:10px; padding:12px; margin-bottom:12px; max-height:140px; overflow-y:auto;">
         <h4 style="color:#d4af37; font-size:0.88rem; margin-bottom:6px; font-weight:bold;">✨ Correcciones realizadas:</h4>
         <ul id="corrections-list" style="font-size:0.8rem; color:#ddd; padding-left:18px; margin:0; line-height:1.4;"></ul>
       </div>
 
-      <button type="button" class="btn-submit btn-recoger" onclick="procesarImportacion()">
-        ⚡ Analizar, Corregir y Cargar
-      </button>
+      <div id="import-preview-box" style="display:none; background:#101810; border:1px solid #25D366; border-radius:10px; padding:12px; margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <h4 style="color:#25D366; font-size:0.88rem; margin:0; font-weight:bold;">📝 Vale Corregido (Ortografía y Diseño):</h4>
+          <button type="button" onclick="copiarValeCorregidoModal()" style="background:#25D366; color:#000; border:none; border-radius:6px; padding:5px 10px; font-size:0.78rem; font-weight:bold; cursor:pointer;">📋 Copiar</button>
+        </div>
+        <pre id="import-preview-text" style="white-space:pre-wrap; word-break:break-word; font-family:inherit; font-size:0.82rem; color:#eee; margin:0; max-height:200px; overflow-y:auto; background:#0b0b0b; padding:10px; border-radius:8px;"></pre>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button type="button" class="btn-submit" style="background:linear-gradient(135deg, #d4af37, #b8921b); color:#000; font-weight:800;" onclick="previsualizarValeCorregido()">
+          ✨ Corregir Ortografía y Diseño (Vista Previa)
+        </button>
+        <button type="button" class="btn-submit btn-recoger" onclick="procesarImportacion()">
+          ⚡ Desglosar en la Planilla
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1221,7 +1237,7 @@
         <div style="display:flex; flex-direction:column; gap:8px;">
           <div>
             <label style="font-size:0.85rem;"><span class="icon-placeholder dynamic-emoji">${currentEmoji}</span> Pedido:</label>
-            <input type="text" class="dyn-pedido" placeholder="Nombre del producto" required style="padding:10px; font-size:0.95rem;">
+            <input type="text" class="dyn-pedido" list="catalogo-productos" onchange="precargarProductoInteligente(this, '${prefix}')" placeholder="Nombre del producto (escribe o elige)" required style="padding:10px; font-size:0.95rem;">
           </div>
           <div style="display:flex; gap:10px;">
             <div style="flex:1;">
@@ -1827,24 +1843,281 @@
       return res;
     }
 
-    // Diccionario de corrección ortográfica extraído de los patrones de Gestores
-    const DICCIONARIO_CORRECCIONES = [
-      { regex: /\bhouslex\b/gi, replacement: "houselux", note: "Corregido 'houslex' por 'houselux'" },
-      { regex: /\bhouslux\b/gi, replacement: "houselux", note: "Corregido 'houslux' por 'houselux'" },
-      { regex: /\bhuxley\b/gi, replacement: "houselux", note: "Corregido 'huxley' por 'houselux'" },
-      { regex: /\bestelectric\b/gi, replacement: "eléctrica", note: "Corregido 'estelectric' por 'eléctrica'" },
-      { regex: /\besteletric\b/gi, replacement: "eléctrica", note: "Corregido 'esteletric' por 'eléctrica'" },
-      { regex: /\belectric\b/gi, replacement: "eléctrica", note: "Corregido 'electric' por 'eléctrica'" },
-      { regex: /\binflarojo\b/gi, replacement: "infrarrojo", note: "Corregido 'inflarojo' por 'infrarrojo'" },
-      { regex: /\binflaroja\b/gi, replacement: "infrarroja", note: "Corregido 'inflaroja' por 'infrarroja'" },
-      { regex: /\binfrarojo\b/gi, replacement: "infrarrojo", note: "Corregido 'infrarojo' por 'infrarrojo'" },
-      { regex: /\bfogòn\b/gi, replacement: "fogón", note: "Corregido 'fogòn' por 'fogón'" },
-      { regex: /\bfogon\b/gi, replacement: "fogón", note: "Corregido 'fogon' por 'fogón'" },
-      { regex: /\bMuños\b/gi, replacement: "Muñoz", note: "Corregido apellido 'Muños' por 'Muñoz'" },
-      { regex: /\bcallé\b/gi, replacement: "calle", note: "Corregido 'callé' por 'calle'" },
-      { regex: /\bTransisport\b/gi, replacement: "Transimport", note: "Corregido punto de referencia 'Transimport'" },
-      { regex: /\brotaría\b/gi, replacement: "rotaria", note: "Corregido 'rotaría' por 'rotaria'" }
+    // =========================================================================
+    // MOTOR INTELIGENTE DE PRECARGA Y CORRECCIÓN (EXTRAÍDO DE GESTORES BOT)
+    // Basado en el catálogo real de ~600 vales (100% offline)
+    // =========================================================================
+    const CATALOGO_PRODUCTOS_GESTORES = [
+      { nombre: "Ventilador de pared", precio: 30 },
+      { nombre: "Ventilador de pared Dawang", precio: 30 },
+      { nombre: "Ventilador de pedestal", precio: 25 },
+      { nombre: "Ventilador de pedestal de 18 pulgadas", precio: 24 },
+      { nombre: "Ventilador recargable", precio: 37 },
+      { nombre: "Ventilador F6", precio: 37 },
+      { nombre: "Ventilador 3 en 1", precio: 35 },
+      { nombre: "Olla Reina", precio: 52 },
+      { nombre: "Olla Reina Houselux", precio: 47 },
+      { nombre: "Olla Reina Milexus", precio: 52 },
+      { nombre: "Olla Reina Milexus de 6 litros", precio: 52 },
+      { nombre: "Olla Reina RCA", precio: 52 },
+      { nombre: "Olla Reina JM", precio: 49 },
+      { nombre: "Olla Reina roja", precio: 46 },
+      { nombre: "Olla Reina 7 litros", precio: 55 },
+      { nombre: "Olla Reina Bravoking", precio: 50 },
+      { nombre: "Sartén eléctrico", precio: 32 },
+      { nombre: "Juego de sartenes", precio: 25 },
+      { nombre: "Freidora de aire", precio: 48 },
+      { nombre: "Freidora de aire 5 litros", precio: 48 },
+      { nombre: "Cafetera eléctrica", precio: 28 },
+      { nombre: "Cafetera", precio: 28 },
+      { nombre: "Batidora", precio: 25 },
+      { nombre: "Arrocera eléctrica", precio: 28 },
+      { nombre: "Arrocera eléctrica de 1.5 litros", precio: 28 },
+      { nombre: "Olla arrocera", precio: 27 },
+      { nombre: "Fogón de petróleo", precio: 15 },
+      { nombre: "Cocina de petróleo", precio: 16 },
+      { nombre: "Cocina infrarroja de 3500W", precio: 35 },
+      { nombre: "Cocina infrarroja 3500W Garuda", precio: 35 },
+      { nombre: "Cocina de inducción", precio: 35 },
+      { nombre: "Plancha de ropa", precio: 15 },
+      { nombre: "Plancha Royal", precio: 15 },
+      { nombre: "Cajita HD", precio: 23 },
+      { nombre: "Juego de ollas de micropresión", precio: 25 },
+      { nombre: "Sandwichera", precio: 22 },
+      { nombre: "Extractor de grasa", precio: 45 },
+      { nombre: "Dispensador de agua", precio: 60 },
+      { nombre: "Televisor", precio: 180 }
     ];
+
+    function poblarDatalistProductos() {
+      const dl = document.getElementById('catalogo-productos');
+      if (!dl) return;
+      dl.innerHTML = CATALOGO_PRODUCTOS_GESTORES.map(p =>
+        `<option value="${p.nombre}">${p.nombre} (~$${p.precio} USD)</option>`
+      ).join('');
+    }
+    document.addEventListener('DOMContentLoaded', poblarDatalistProductos);
+
+    function normalizarCadenaVale(str) {
+      if (!str) return '';
+      return str.toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function calcularSimilitudLevenshtein(a, b) {
+      if (!a || !b) return 0;
+      if (a === b) return 1;
+      const m = a.length, n = b.length;
+      const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+      for (let i = 0; i <= m; i++) dp[i][0] = i;
+      for (let j = 0; j <= n; j++) dp[0][j] = j;
+      for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+        }
+      }
+      return 1 - dp[m][n] / Math.max(m, n);
+    }
+
+    function corregirNombreProductoAprendido(nombreOriginal) {
+      if (!nombreOriginal || typeof nombreOriginal !== 'string') return { nombre: '', precioSugerido: null };
+      let limpio = nombreOriginal
+        .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!limpio) return { nombre: '', precioSugerido: null };
+
+      const normOriginal = normalizarCadenaVale(limpio);
+      let mejorMatch = null;
+      let mejorScore = 0;
+
+      for (const item of CATALOGO_PRODUCTOS_GESTORES) {
+        const normReal = normalizarCadenaVale(item.nombre);
+        if (normOriginal === normReal) {
+          return { nombre: item.nombre, precioSugerido: item.precio };
+        }
+        const sim = calcularSimilitudLevenshtein(normOriginal, normReal);
+        if (sim > mejorScore) {
+          mejorScore = sim;
+          mejorMatch = item;
+        }
+      }
+
+      if (mejorMatch && mejorScore >= 0.72) {
+        return { nombre: mejorMatch.nombre, precioSugerido: mejorMatch.precio };
+      }
+      return { nombre: limpio, precioSugerido: null };
+    }
+
+    // Precarga inteligente al escribir o elegir un producto en la planilla
+    function precargarProductoInteligente(inputEl, prefix) {
+      const val = inputEl.value.trim();
+      if (!val) return;
+      const res = corregirNombreProductoAprendido(val);
+      if (res.nombre && res.nombre !== val) {
+        inputEl.value = res.nombre;
+      }
+      const itemDiv = inputEl.closest('.pedido-item');
+      if (itemDiv && res.precioSugerido) {
+        const precioInput = itemDiv.querySelector('.dyn-precio-unit');
+        if (precioInput && !precioInput.value) {
+          precioInput.value = res.precioSugerido;
+          recalcularPreciosYTotales(prefix);
+          mostrarToast(`⚡ Precargado: ${res.nombre} ($${res.precioSugerido} USD)`);
+        }
+      }
+    }
+
+    // Diccionario de corrección ortográfica ampliado con patrones de los ~600 vales de Gestores
+    const DICCIONARIO_CORRECCIONES = [
+      { regex: /\bhouslex\b/gi, replacement: "Houselux", note: "Corregido 'houslex' → 'Houselux'" },
+      { regex: /\bhouslux\b/gi, replacement: "Houselux", note: "Corregido 'houslux' → 'Houselux'" },
+      { regex: /\bhuxley\b/gi, replacement: "Houselux", note: "Corregido 'huxley' → 'Houselux'" },
+      { regex: /\bestelectric\b/gi, replacement: "eléctrica", note: "Corregido 'estelectric' → 'eléctrica'" },
+      { regex: /\besteletric\b/gi, replacement: "eléctrica", note: "Corregido 'esteletric' → 'eléctrica'" },
+      { regex: /\belectric\b/gi, replacement: "eléctrica", note: "Corregido 'electric' → 'eléctrica'" },
+      { regex: /\binflarojo\b/gi, replacement: "infrarrojo", note: "Corregido 'inflarojo' → 'infrarrojo'" },
+      { regex: /\binflaroja\b/gi, replacement: "infrarroja", note: "Corregido 'inflaroja' → 'infrarroja'" },
+      { regex: /\binfrarojo\b/gi, replacement: "infrarrojo", note: "Corregido 'infrarojo' → 'infrarrojo'" },
+      { regex: /\binfraroja\b/gi, replacement: "infrarroja", note: "Corregido 'infraroja' → 'infrarroja'" },
+      { regex: /\bfogòn\b/gi, replacement: "fogón", note: "Corregido 'fogòn' → 'fogón'" },
+      { regex: /\bfogon\b/gi, replacement: "fogón", note: "Corregido 'fogon' → 'fogón'" },
+      { regex: /\bsarten\b/gi, replacement: "sartén", note: "Corregido 'sarten' → 'sartén'" },
+      { regex: /\bpetroleo\b/gi, replacement: "petróleo", note: "Corregido 'petroleo' → 'petróleo'" },
+      { regex: /\binduccion\b/gi, replacement: "inducción", note: "Corregido 'induccion' → 'inducción'" },
+      { regex: /\bmicropresion\b/gi, replacement: "micropresión", note: "Corregido 'micropresion' → 'micropresión'" },
+      { regex: /\breyna\b/gi, replacement: "Reina", note: "Corregido 'reyna' → 'Reina'" },
+      { regex: /\brecojer\b/gi, replacement: "Recoger", note: "Corregido 'recojer' → 'Recoger'" },
+      { regex: /\bMuños\b/gi, replacement: "Muñoz", note: "Corregido apellido 'Muños' → 'Muñoz'" },
+      { regex: /\bcallé\b/gi, replacement: "calle", note: "Corregido 'callé' → 'calle'" },
+      { regex: /\bTransisport\b/gi, replacement: "Transimport", note: "Corregido 'Transisport' → 'Transimport'" },
+      { regex: /\brotaría\b/gi, replacement: "rotaria", note: "Corregido 'rotaría' → 'rotaria'" }
+    ];
+
+    function previsualizarValeCorregido() {
+      const rawInput = document.getElementById('import-raw-text').value;
+      if (!rawInput.trim()) {
+        alert('⚠️ Por favor pega el texto de un vale primero.');
+        return;
+      }
+
+      const log = [];
+      let lineas = rawInput.split('\n').map(l =>
+        l.trim().replace(/^\[\d{1,2}\/\d{1,2}[^\]]+\]\s*[^:]+:\s*/i, '')
+      ).filter(Boolean);
+
+      const esRecoger = /RECOGER\s+EN\s+EL\s+LOCAL/i.test(lineas.join('\n'));
+      const normLineas = lineas.map(l => desnormalizarTextoUnicode(l).replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '').trim());
+
+      const getField = (regs) => {
+        for (const l of normLineas) {
+          for (const r of regs) {
+            const m = l.match(r);
+            if (m && m[1] !== undefined) return m[1].trim();
+          }
+        }
+        return '';
+      };
+
+      const aplicarOrt = (txt) => {
+        if (!txt) return '';
+        let t = txt;
+        DICCIONARIO_CORRECCIONES.forEach(rule => {
+          if (rule.regex.test(t)) {
+            t = t.replace(rule.regex, rule.replacement);
+            log.push(rule.note);
+          }
+        });
+        return t;
+      };
+
+      const fecha = normalizarFecha(getField([/^Fecha\s*:\s*(.*)$/i])) || new Date().toISOString().split('T')[0];
+      const nombre = aplicarOrt(getField([/^Nombre\s+del\s+Cliente\s*:\s*(.*)$/i]));
+      const ci = getField([/^CI\s*:\s*(.*)$/i, /^CI\s+(.*)$/i]);
+      const telCli = limpiarTelefonoCubano(getField([/^[#]?De\s+tel[eé]fono\s+del\s+Cliente\s*:\s*(.*)$/i, /^Tel[eé]fono\s+del\s+Cliente\s*:\s*(.*)$/i]));
+      const dirCli = aplicarOrt(getField([/^Direcci[oó]n\s+del\s+cliente\s*:\s*(.*)$/i, /^Direccion\s+del\s+cliente\s*:\s*(.*)$/i]));
+      let pedido = aplicarOrt(getField([/^Pedido\s*:\s*(.*)$/i]));
+      const prodMatch = corregirNombreProductoAprendido(pedido);
+      if (prodMatch.nombre && prodMatch.nombre !== pedido && !pedido.includes('+') && !pedido.includes(',')) {
+        log.push(`Producto normalizado: '${pedido}' → '${prodMatch.nombre}'`);
+        pedido = prodMatch.nombre;
+      }
+      const cantidad = getField([/^Cantidad\s*:\s*(.*)$/i]) || '1';
+      let precioArt = getField([/^Precio\s+del\s+art[ií]culo\s*:\s*(.*)$/i]);
+      if (!precioArt && prodMatch.precioSugerido) {
+        precioArt = `${prodMatch.precioSugerido} USD`;
+        log.push(`Precio sugerido del catálogo: ${precioArt}`);
+      }
+      const pago = getField([/^M[eé]todo\s+de\s+pago\s*:\s*(.*)$/i]) || 'Efectivo';
+      const precioMen = getField([/^Precio\s+de\s+la\s+mensajer[ií]a\s*:\s*(.*)$/i]);
+      const total = getField([/^Total\s+a\s+Recojer\s*:\s*(.*)$/i, /^Total\s+a\s+Recoger\s*:\s*(.*)$/i]);
+      const devolver = getField([/^Dinero\s+a\s+devolver\s*:\s*(.*)$/i]) || 'no';
+      const gestor = getField([/^Nombre\s+del\s+gestor\s*:\s*(.*)$/i]).replace(/\s+de\s*$/i, '').trim();
+      const telGestor = limpiarTelefonoCubano(getField([/^[#]?De\s+tel[eé]fono\s+del\s+Gestor\s*:\s*(.*)$/i, /^Tel[eé]fono\s+del\s+Gestor\s*:\s*(.*)$/i]));
+      const descGestor = getField([/^Descontar\s+al\s+gestor\s*:\s*(.*)$/i]) || 'no';
+      const dirLocal = getField([/^Direcci[oó]n\s+del\s+local\s*:\s*(.*)$/i]);
+
+      let diseno = '';
+      if (esRecoger) {
+        diseno = [
+          '📝 Factura - RECOGER EN EL LOCAL',
+          `📅 Fecha: ${fecha}`,
+          `👤 Nombre del Cliente: ${nombre}`,
+          `📞 Teléfono del Cliente: ${telCli}`,
+          `📦 Pedido: ${pedido}`,
+          `🔢 Cantidad: ${cantidad}`,
+          `💰 Precio del artículo: ${precioArt}`,
+          `💳 Método de pago: ${pago}`,
+          `🏪 Dirección del local: ${dirLocal || 'Primera Mano'}`,
+          `🧑‍💼 Nombre del gestor: ${gestor}`,
+          `📱 Teléfono del Gestor: ${telGestor}`,
+          `📉 Descontar al gestor: ${descGestor}`
+        ].join('\n');
+      } else {
+        diseno = [
+          '📝 Factura - MENSAJERÍA',
+          `📅 Fecha: ${fecha}`,
+          `👤 Nombre del Cliente: ${nombre}`,
+          ci ? `🪪 CI: ${ci}` : null,
+          `📞 Teléfono del Cliente: ${telCli}`,
+          `📍 Dirección del cliente: ${dirCli}`,
+          `📦 Pedido: ${pedido}`,
+          `🔢 Cantidad: ${cantidad}`,
+          `💰 Precio del artículo: ${precioArt}`,
+          `💳 Método de pago: ${pago}`,
+          `🚚 Precio de la mensajería: ${precioMen}`,
+          `💵 Total a Recoger: ${total}`,
+          `🔄 Dinero a devolver: ${devolver}`,
+          `🧑‍💼 Nombre del gestor: ${gestor}`,
+          `📱 Teléfono del Gestor: ${telGestor}`,
+          `📉 Descontar al gestor: ${descGestor}`
+        ].filter(Boolean).join('\n');
+      }
+
+      document.getElementById('import-preview-text').textContent = diseno;
+      document.getElementById('import-preview-box').style.display = 'block';
+
+      const logContainer = document.getElementById('import-corrections-log');
+      const listEl = document.getElementById('corrections-list');
+      listEl.innerHTML = (log.length ? log : ['Diseño oficial aplicado y estructura verificada.']).map(m => `<li>${m}</li>`).join('');
+      logContainer.style.display = 'block';
+      mostrarToast('✨ Ortografía y diseño corregidos. Puedes copiarlo o desglosarlo en la planilla.');
+    }
+
+    async function copiarValeCorregidoModal() {
+      const txt = document.getElementById('import-preview-text').textContent;
+      if (!txt) return;
+      try {
+        await navigator.clipboard.writeText(txt);
+        mostrarToast('📋 Vale corregido copiado al portapapeles.');
+      } catch (e) {
+        mostrarToast('No se pudo copiar automáticamente.');
+      }
+    }
 
     function limpiarTelefonoCubano(tel) {
       if (!tel) return '';
