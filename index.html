@@ -1405,22 +1405,12 @@
         }
       }
 
-      // Mensajería (usa parsearMontoCUP de Gestores Bot para CUP para no cortar "2.500" -> "2.5")
+      // Mensajería (NO descuenta automáticamente "Descontar al gestor"; el usuario decide)
       const precioMenStr = document.getElementById('m-precio-mensajeria').value.trim();
       const monMen = document.getElementById('m-moneda-mensajeria').value;
-      const numMenBruto = monMen === 'USD'
+      const numMen = monMen === 'USD'
         ? (parseFloat(precioMenStr.replace(',', '.').replace(/[^\d.]/g, '')) || 0)
         : (parsearMontoCUP(precioMenStr) || 0);
-
-      // Descontar al gestor (si tiene monto en CUP, se resta de la mensajería que paga el cliente)
-      const descGestorEl = document.getElementById('m-desc-gestor');
-      const descGestorStr = descGestorEl ? descGestorEl.value.trim() : '';
-      let descGestorCUP = 0;
-      if (descGestorStr && !/^(?:no|ningun[oa]?|nada|0|-)$/i.test(descGestorStr)) {
-        const mDesc = descGestorStr.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
-        if (mDesc) descGestorCUP = parsearMontoCUP(mDesc[0]) || 0;
-      }
-      const numMen = monMen === 'USD' ? numMenBruto : Math.max(0, numMenBruto - descGestorCUP);
 
       const campoTotal = document.getElementById('m-total');
 
@@ -2400,6 +2390,14 @@
       // Detección inteligente de moneda (CUP / USD / MIXTA)
       const detMon = detectarMonedaInteligente(datos);
       alertas.push(`💱 Moneda detectada: ${detMon.etiqueta}`);
+
+      // Señalar si hay "Descontar al gestor" para que el usuario lo revise y apruebe manualmente
+      if (!datos.esRecoger && datos.descGestor && !/^(?:no|ningun[oa]?|nada|0|-)$/i.test(String(datos.descGestor).trim())) {
+        const mDesc = String(datos.descGestor).match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
+        if (mDesc) {
+          alertas.push(`ℹ️ Descontar al gestor: ${mDesc[0]} CUP (verifica y apruébalo manualmente en el total).`);
+        }
+      }
 
       // Auditoría matemática del Total a Recoger (Productos + Mensajería en Mensajería; solo Productos en Recoger)
       const errMat = verificarMatematicaTotalVale(datos);
