@@ -949,6 +949,16 @@
         <textarea id="import-raw-text" style="width:100%; min-height:180px; padding:12px; border-radius:10px; border:2px solid #444; background:#181818; color:#fff; font-family:monospace; font-size:0.9rem; resize:vertical; box-sizing:border-box;" placeholder="Ejemplo:&#10;[17/10 4:37 p. m.] +53 5 1349671: 📝Factura...&#10;Fecha: 17.10.26&#10;Nombre del Cliente: ..."></textarea>
       </div>
 
+      <div id="import-multi-selector" style="display:none; background:#151520; border:1px solid #6366f1; border-radius:10px; padding:10px; margin-bottom:12px;">
+        <div style="font-size:0.82rem; color:#a5b4fc; font-weight:bold; margin-bottom:6px;">📚 Se detectaron múltiples vales pegados. Elige cuál procesar:</div>
+        <div id="import-multi-buttons" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+      </div>
+
+      <div id="import-audit-box" style="display:none; background:#1f1212; border:1px solid #ef4444; border-radius:10px; padding:10px; margin-bottom:12px;">
+        <h4 style="color:#f87171; font-size:0.85rem; margin:0 0 6px 0; font-weight:bold;">🛡️ Auditoría de Calidad y Antifraude (Gestores):</h4>
+        <ul id="import-audit-list" style="font-size:0.79rem; color:#fecaca; padding-left:18px; margin:0; line-height:1.4;"></ul>
+      </div>
+
       <div id="import-corrections-log" style="display:none; background:#111; border:1px solid #d4af37; border-radius:10px; padding:12px; margin-bottom:12px; max-height:140px; overflow-y:auto;">
         <h4 style="color:#d4af37; font-size:0.88rem; margin-bottom:6px; font-weight:bold;">✨ Correcciones realizadas:</h4>
         <ul id="corrections-list" style="font-size:0.8rem; color:#ddd; padding-left:18px; margin:0; line-height:1.4;"></ul>
@@ -962,9 +972,21 @@
         <pre id="import-preview-text" style="white-space:pre-wrap; word-break:break-word; font-family:inherit; font-size:0.82rem; color:#eee; margin:0; max-height:200px; overflow-y:auto; background:#0b0b0b; padding:10px; border-radius:8px;"></pre>
       </div>
 
+      <details style="margin-bottom:12px; background:#14141c; border:1px solid #333; border-radius:10px; padding:8px 12px;">
+        <summary style="cursor:pointer; font-size:0.8rem; color:#a5b4fc; font-weight:bold;">🤖 Configurar Motor IA Ollama (Opcional - funciona offline sin él)</summary>
+        <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+          <input type="text" id="ollama-url" placeholder="http://localhost:11434" style="flex:2; min-width:160px; padding:7px; border-radius:6px; border:1px solid #444; background:#0e0e0e; color:#fff; font-size:0.8rem;">
+          <input type="text" id="ollama-model" placeholder="llama3.2" style="flex:1; min-width:100px; padding:7px; border-radius:6px; border:1px solid #444; background:#0e0e0e; color:#fff; font-size:0.8rem;">
+          <button type="button" onclick="guardarConfigOllama()" style="background:#6366f1; color:#fff; border:none; border-radius:6px; padding:7px 12px; font-size:0.78rem; font-weight:bold; cursor:pointer;">Guardar</button>
+        </div>
+      </details>
+
       <div style="display:flex; flex-direction:column; gap:10px;">
         <button type="button" class="btn-submit" style="background:linear-gradient(135deg, #d4af37, #b8921b); color:#000; font-weight:800;" onclick="previsualizarValeCorregido()">
-          ✨ Corregir Ortografía y Diseño (Vista Previa)
+          ✨ Corregir Ortografía, Auditar y Diseño (Offline)
+        </button>
+        <button type="button" class="btn-submit" style="background:linear-gradient(135deg, #6366f1, #4f46e5); color:#fff; font-weight:800;" onclick="corregirConOllama()">
+          🤖 Corregir con IA (Motor Ollama)
         </button>
         <button type="button" class="btn-submit btn-recoger" onclick="procesarImportacion()">
           ⚡ Desglosar en la Planilla
@@ -2105,7 +2127,19 @@
       const listEl = document.getElementById('corrections-list');
       listEl.innerHTML = (log.length ? log : ['Diseño oficial aplicado y estructura verificada.']).map(m => `<li>${m}</li>`).join('');
       logContainer.style.display = 'block';
-      mostrarToast('✨ Ortografía y diseño corregidos. Puedes copiarlo o desglosarlo en la planilla.');
+
+      const alertas = auditarValeDetectado({ fecha, nombre, telCli, telGestor, dirCli });
+      const auditBox = document.getElementById('import-audit-box');
+      const auditList = document.getElementById('import-audit-list');
+      if (auditBox && auditList) {
+        if (alertas.length > 0) {
+          auditList.innerHTML = alertas.map(a => `<li>${a}</li>`).join('');
+          auditBox.style.display = 'block';
+        } else {
+          auditBox.style.display = 'none';
+        }
+      }
+      mostrarToast('✨ Ortografía, auditoría y diseño listos.');
     }
 
     async function copiarValeCorregidoModal() {
@@ -2118,6 +2152,194 @@
         mostrarToast('No se pudo copiar automáticamente.');
       }
     }
+
+    // =========================================================================
+    // ALGORITMOS AVANZADOS DE GESTORES BOT (GEO-HABANA, AUDITORÍA, LOTE Y OLLAMA)
+    // =========================================================================
+    const GEO_HABANA_MUNICIPIOS = [
+      { municipio: "Playa", lugares: ["playa", "miramar", "siboney", "atabey", "cubanacan", "buenavista", "almendares", "flores", "jaimanitas", "santa fe", "kholy"] },
+      { municipio: "Plaza de la Revolución", lugares: ["plaza", "vedado", "nuevo vedado", "puentes grandes", "principe", "carmelo", "rampa"] },
+      { municipio: "Centro Habana", lugares: ["centro habana", "cayo hueso", "pueblo nuevo", "los sitios", "dragones", "colon"] },
+      { municipio: "La Habana Vieja", lugares: ["habana vieja", "belen", "san isidro", "jesus maria", "tallapiedra", "prado"] },
+      { municipio: "Regla", lugares: ["regla", "casablanca", "guaicanamar"] },
+      { municipio: "La Habana del Este", lugares: ["habana del este", "alamar", "cojimar", "guanabo", "camilo cienfuegos", "bahia", "guiteras", "campo florido", "villa panamericana"] },
+      { municipio: "Guanabacoa", lugares: ["guanabacoa", "chibas", "d beca", "mañana", "naranjo", "peñalver", "villa maria"] },
+      { municipio: "San Miguel del Padrón", lugares: ["san miguel", "san miguel del padron", "luyano moderno", "jacomino", "diezmero", "rocafort", "california", "virgen del camino", "san francisco de paula"] },
+      { municipio: "Diez de Octubre", lugares: ["diez de octubre", "10 de octubre", "vibora", "lawton", "santos suarez", "sevillano", "luyano", "vista alegre", "tamarindo", "acosta"] },
+      { municipio: "Cerro", lugares: ["cerro", "latinoamericano", "palatino", "las cañas", "el canal", "armada", "marti"] },
+      { municipio: "Marianao", lugares: ["marianao", "pogolotti", "los quemados", "santa felicia", "zamora", "cocolo", "cujae"] },
+      { municipio: "La Lisa", lugares: ["la lisa", "lisa", "san agustin", "arroyo arenas", "punta brava", "el cano", "versalles", "alturas de la lisa", "bello 26"] },
+      { municipio: "Boyeros", lugares: ["boyeros", "santiago de las vegas", "fontanar", "abel santamaria", "altahabana", "capdevila", "rancho boyeros", "mulgoba", "wajay", "calabazar", "mazorra"] },
+      { municipio: "Arroyo Naranjo", lugares: ["arroyo naranjo", "mantilla", "parraga", "vibora park", "calvario", "guinea", "electrico", "managua", "los pinos", "poey", "capri", "la palma"] },
+      { municipio: "Cotorro", lugares: ["cotorro", "santa maria del rosario", "cuatro caminos", "alberro", "loma de tierra", "magdalena", "san pedro"] }
+    ];
+
+    function detectarMunicipioPorDireccion(direccion) {
+      if (!direccion || String(direccion).trim().length < 3) return null;
+      const norm = normalizarCadenaVale(direccion);
+      for (const m of GEO_HABANA_MUNICIPIOS) {
+        for (const lug of m.lugares) {
+          const rx = new RegExp('(?:^|\\s)' + lug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|\\s)', 'i');
+          if (rx.test(norm)) {
+            return { municipio: m.municipio, lugar: lug };
+          }
+        }
+      }
+      return null;
+    }
+
+    function parsearMontoCUP(rawNumStr) {
+      if (!rawNumStr) return 0;
+      const s = String(rawNumStr).trim().replace(/\s+/g, '');
+      if (/^\d{1,3}([.,]\d{3})+$/.test(s)) return parseFloat(s.replace(/[.,]/g, '')) || 0;
+      if (s.includes('.') && s.includes(',')) {
+        return s.lastIndexOf(',') > s.lastIndexOf('.')
+          ? (parseFloat(s.replace(/\./g, '').replace(',', '.')) || 0)
+          : (parseFloat(s.replace(/,/g, '')) || 0);
+      }
+      return parseFloat(s.replace(',', '.')) || 0;
+    }
+
+    function separarValesMultiples(textoCompleto) {
+      if (!textoCompleto) return [];
+      const lineas = textoCompleto.split(/\r?\n/);
+      const bloques = [];
+      let bloqueActual = [];
+      const esInicio = (l) => {
+        const ln = normalizarCadenaVale(desnormalizarTextoUnicode(l));
+        return /factura\s+a\s+llenar/i.test(ln) || (ln.includes('factura') && (ln.includes('gestor') || ln.includes('mensajeria') || ln.includes('recoger')));
+      };
+      for (let i = 0; i < lineas.length; i++) {
+        if (esInicio(lineas[i]) && bloqueActual.length > 0) {
+          const txt = bloqueActual.join('\n').trim();
+          if (txt) bloques.push(txt);
+          bloqueActual = [];
+        }
+        bloqueActual.push(lineas[i]);
+      }
+      if (bloqueActual.length > 0) {
+        const txt = bloqueActual.join('\n').trim();
+        if (txt) bloques.push(txt);
+      }
+      return bloques;
+    }
+
+    function auditarValeDetectado(datos) {
+      const alertas = [];
+      const hoyISO = new Date().toISOString().split('T')[0];
+      if (datos.fecha && datos.fecha > hoyISO) {
+        alertas.push(`🚨 Fecha futura detectada (${datos.fecha} > hoy ${hoyISO}).`);
+      }
+      if (!datos.nombre || datos.nombre.trim().length < 3) {
+        alertas.push('⚠️ Falta el nombre completo del cliente.');
+      }
+      const telC = (datos.telCli || '').replace(/\D/g, '');
+      const telG = (datos.telGestor || '').replace(/\D/g, '');
+      if (telC.length > 0 && telC.length < 8) {
+        alertas.push(`⚠️ Teléfono del cliente incompleto (${datos.telCli}).`);
+      }
+      if (telC.length >= 8 && telG.length >= 8 && telC.slice(-8) === telG.slice(-8)) {
+        alertas.push('🚨 Alerta antifraude: el teléfono del cliente coincide con el del gestor.');
+      }
+      if (datos.dirCli) {
+        const geo = detectarMunicipioPorDireccion(datos.dirCli);
+        if (geo) {
+          alertas.push(`📍 Municipio detectado: ${geo.municipio} (por "${geo.lugar}").`);
+        }
+      }
+      return alertas;
+    }
+
+    // Configuración y Motor IA Ollama (Opcional)
+    function cargarConfigOllama() {
+      const urlEl = document.getElementById('ollama-url');
+      const modEl = document.getElementById('ollama-model');
+      if (urlEl) urlEl.value = localStorage.getItem('vales_ollama_url') || 'http://localhost:11434';
+      if (modEl) modEl.value = localStorage.getItem('vales_ollama_model') || 'llama3.2';
+    }
+    document.addEventListener('DOMContentLoaded', cargarConfigOllama);
+
+    function guardarConfigOllama() {
+      const url = (document.getElementById('ollama-url').value || '').trim() || 'http://localhost:11434';
+      const model = (document.getElementById('ollama-model').value || '').trim() || 'llama3.2';
+      localStorage.setItem('vales_ollama_url', url);
+      localStorage.setItem('vales_ollama_model', model);
+      guardarEnIDB('vales_ollama_url', url);
+      guardarEnIDB('vales_ollama_model', model);
+      mostrarToast(`🤖 Ollama configurado: ${model}`);
+    }
+
+    async function corregirConOllama() {
+      const rawInput = document.getElementById('import-raw-text').value.trim();
+      if (!rawInput) {
+        alert('⚠️ Pega primero el texto del vale.');
+        return;
+      }
+      const baseUrl = (localStorage.getItem('vales_ollama_url') || 'http://localhost:11434').replace(/\/$/, '');
+      const model = localStorage.getItem('vales_ollama_model') || 'llama3.2';
+
+      if (!navigator.onLine && !baseUrl.includes('localhost') && !baseUrl.includes('127.0.0.1')) {
+        mostrarToast('⚠️ Sin internet. Usando motor local offline de Gestores...');
+        previsualizarValeCorregido();
+        return;
+      }
+
+      mostrarToast(`🤖 Consultando Ollama (${model})...`);
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        const prompt = `Eres un asistente experto en facturas/vales de Primera Mano (Cuba). Corrige la ortografía, tildes, nombres de electrodomésticos, direcciones y formato del siguiente vale de WhatsApp SIN inventar datos ni cambiar precios ni teléfonos. Devuelve SOLO el vale corregido con etiquetas claras (Fecha, Nombre del Cliente, Teléfono del Cliente, Dirección del cliente, Pedido, Cantidad, Precio del artículo, Método de pago, Precio de la mensajería, Total a Recoger, Dinero a devolver, Nombre del gestor, Teléfono del Gestor, Descontar al gestor):\n\n${rawInput}`;
+        const res = await fetch(`${baseUrl}/api/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model, prompt, stream: false }),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (data && data.response) {
+          document.getElementById('import-preview-text').textContent = data.response.trim();
+          document.getElementById('import-preview-box').style.display = 'block';
+          document.getElementById('import-raw-text').value = data.response.trim();
+          mostrarToast('🤖 ¡Vale corregido con Ollama! Ahora puedes copiarlo o desglosarlo.');
+          return;
+        }
+        throw new Error('Respuesta vacía');
+      } catch (err) {
+        mostrarToast('⚠️ Ollama no disponible ahora. Aplicando motor offline de Gestores...');
+        previsualizarValeCorregido();
+      }
+    }
+
+    // Hook para detectar múltiples vales al pegar en el textarea
+    document.addEventListener('DOMContentLoaded', () => {
+      const ta = document.getElementById('import-raw-text');
+      if (!ta) return;
+      ta.addEventListener('input', () => {
+        const bloques = separarValesMultiples(ta.value);
+        const box = document.getElementById('import-multi-selector');
+        const btns = document.getElementById('import-multi-buttons');
+        if (bloques.length > 1 && box && btns) {
+          box.style.display = 'block';
+          btns.innerHTML = '';
+          bloques.forEach((b, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = `Vale #${idx + 1}`;
+            btn.style.cssText = 'background:#4f46e5;color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:0.78rem;cursor:pointer;font-weight:bold;';
+            btn.onclick = () => {
+              ta.value = b;
+              box.style.display = 'none';
+              previsualizarValeCorregido();
+            };
+            btns.appendChild(btn);
+          });
+        } else if (box) {
+          box.style.display = 'none';
+        }
+      });
+    });
 
     function limpiarTelefonoCubano(tel) {
       if (!tel) return '';
