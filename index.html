@@ -2531,19 +2531,7 @@
       if (telC.length >= 8 && telG.length >= 8 && telC.slice(-8) === telG.slice(-8)) {
         alertas.push('🚨 Alerta antifraude: el teléfono del cliente coincide con el del gestor.');
       }
-      // Auditoría geográfica solo para Mensajería (en Recoger en el local la dirección es la del local por defecto)
-      if (!datos.esRecoger && datos.dirCli) {
-        const geo = detectarMunicipioPorDireccion(datos.dirCli);
-        if (geo) {
-          alertas.push(`📍 Municipio detectado: ${geo.municipio} (por "${geo.lugar}").`);
-        }
-      }
-
-      // Detección inteligente de moneda (CUP / USD / MIXTA)
-      const detMon = detectarMonedaInteligente(datos);
-      alertas.push(`💱 Moneda detectada: ${detMon.etiqueta}`);
-
-      // Señalar si hay "Descontar al gestor" para que el usuario lo revise y apruebe manualmente
+      // Solo agregar al recuadro rojo de auditoría ERRORES o ALERTAS reales (nunca info neutra)
       if (!datos.esRecoger && datos.descGestor && !/^(?:no|ningun[oa]?|nada|0|-)$/i.test(String(datos.descGestor).trim())) {
         const mDesc = String(datos.descGestor).match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
         if (mDesc) {
@@ -2551,7 +2539,6 @@
         }
       }
 
-      // Auditoría matemática del Total a Recoger (Productos + Mensajería en Mensajería; solo Productos en Recoger)
       const errMat = verificarMatematicaTotalVale(datos);
       if (errMat) {
         alertas.push(errMat);
@@ -2680,12 +2667,19 @@
           }
         }
       } else {
-        const mTotUSD = totalTxt.match(/(\d+(?:[.,]\d+)?)\s*(?:usd|\$)?/i);
-        if (mTotUSD) {
-          const totUSD = parseFloat(mTotUSD[1].replace(',', '.')) || 0;
+        // Extraer el total final en USD: priorizar el número después de "=" o "Total:"
+        let totUSD = 0;
+        const mDespuesEq = totalTxt.match(/(?:=|total\s*:)\s*\$?\s*(\d+(?:[.,]\d+)?)/i);
+        if (mDespuesEq) {
+          totUSD = parseFloat(mDespuesEq[1].replace(',', '.')) || 0;
+        } else {
+          const mTotUSD = totalTxt.match(/(\d+(?:[.,]\d+)?)\s*(?:usd|\$)?/i);
+          if (mTotUSD) totUSD = parseFloat(mTotUSD[1].replace(',', '.')) || 0;
+        }
+        if (totUSD > 0) {
           const espConDev = decAdd(decAdd(sumaArt, devUSD), mensUSD);
           const espSinDev = decAdd(sumaArt, mensUSD);
-          if (totUSD > 0 && Math.abs(totUSD - espConDev) > 1 && Math.abs(totUSD - espSinDev) > 1 && !/\bo\b|dependencia/i.test(totalTxt)) {
+          if (Math.abs(totUSD - espConDev) > 1 && Math.abs(totUSD - espSinDev) > 1 && !/\bo\b|dependencia/i.test(totalTxt)) {
             return `🧮 Total a Recoger en USD no cuadra: dice ${totUSD} USD, pero el cálculo esperado es ${espConDev} USD${mensCUP > 0 ? ` (+ ${mensCUP.toLocaleString('es-ES')} CUP de mensajería)` : ''}.`;
           }
         }
