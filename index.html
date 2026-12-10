@@ -13,6 +13,7 @@
   <link rel="icon" type="image/png" href="icons/icon-192.png">
 
   <!-- Bibliotecas profesionales (cacheadas por sw.js para uso 100% offline) -->
+  <script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
@@ -1677,6 +1678,13 @@
         return;
       }
 
+      // Regla estricta de fecha: solo HOY o MAÑANA (si excede, corrige a HOY)
+      const fCheckM = validarYCorregirFechaEstricta(document.getElementById("m-fecha").value);
+      if (fCheckM.corregida) {
+        document.getElementById("m-fecha").value = fCheckM.fecha;
+        mostrarToast(`📅 Fecha fuera de rango corregida automáticamente a hoy (${fCheckM.fecha}).`);
+      }
+
       const e = '🪀'; // Yoyo oficial para Mensajería
       const nota = document.getElementById('m-nota').value.trim();
 
@@ -1752,6 +1760,13 @@
       if (!pedidosValidos || pedidoItems.length === 0) {
         alert('⚠️ Por favor ingresa al menos un pedido y su cantidad.');
         return;
+      }
+
+      // Regla estricta de fecha: solo HOY o MAÑANA (si excede, corrige a HOY)
+      const fCheckR = validarYCorregirFechaEstricta(document.getElementById("r-fecha").value);
+      if (fCheckR.corregida) {
+        document.getElementById("r-fecha").value = fCheckR.fecha;
+        mostrarToast(`📅 Fecha fuera de rango corregida automáticamente a hoy (${fCheckR.fecha}).`);
       }
 
       const e = '🏠'; // Casa oficial para Recoger en el Local
@@ -2141,7 +2156,12 @@
         return t;
       };
 
-      const fecha = normalizarFecha(campos.fecha) || new Date().toISOString().split('T')[0];
+      const fechaRawNorm = normalizarFecha(campos.fecha);
+      const fechaCheck = validarYCorregirFechaEstricta(fechaRawNorm);
+      const fecha = fechaCheck.fecha;
+      if (fechaCheck.corregida) {
+        log.push(`📅 Regla estricta: fecha '${campos.fecha || 'vacía'}' fuera de rango (solo hoy o mañana) → corregida a hoy (${fecha})`);
+      }
       const nombre = capitalizarNombre(aplicarOrt(campos.nombre));
       const ci = campos.ci;
       const telCli = limpiarTelefonoCubano(campos.telCli);
@@ -2521,6 +2541,54 @@
       return limpios.length > 0 ? limpios.join(' / ') : String(tel).trim();
     }
 
+    // =========================================================================
+    // REGLA ESTRICTA DE FECHA (SOLO HOY O MAÑANA - USA DAY.JS + FALLBACK LOCAL)
+    // =========================================================================
+    function obtenerRangoFechasPermitidas() {
+      if (typeof dayjs !== 'undefined') {
+        return {
+          hoy: dayjs().format('YYYY-MM-DD'),
+          manana: dayjs().add(1, 'day').format('YYYY-MM-DD')
+        };
+      }
+      const d = new Date();
+      const fmt = (dt) => dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+      const hoy = fmt(d);
+      const m = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      return { hoy, manana: fmt(m) };
+    }
+
+    function validarYCorregirFechaEstricta(fechaISO) {
+      const { hoy, manana } = obtenerRangoFechasPermitidas();
+      if (!fechaISO || !/^\d{4}-\d{2}-\d{2}$/.test(fechaISO)) {
+        return { fecha: hoy, corregida: true };
+      }
+      if (fechaISO < hoy || fechaISO > manana) {
+        return { fecha: hoy, corregida: true };
+      }
+      return { fecha: fechaISO, corregida: false };
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const { hoy, manana } = obtenerRangoFechasPermitidas();
+      ['m-fecha', 'r-fecha'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.min = hoy;
+        el.max = manana;
+        if (!el.value || el.value < hoy || el.value > manana) {
+          el.value = hoy;
+        }
+        el.addEventListener('change', () => {
+          const chk = validarYCorregirFechaEstricta(el.value);
+          if (chk.corregida) {
+            el.value = chk.fecha;
+            mostrarToast(`📅 Solo se permiten vales de hoy (${hoy}) o mañana (${manana}). Corregido a hoy.`);
+          }
+        });
+      });
+    });
+
     function normalizarFecha(fechaStr) {
       if (!fechaStr) return '';
       let f = fechaStr.trim();
@@ -2651,12 +2719,15 @@
         valTelGestor = telGestLimpio;
       }
 
-      // Normalización de fecha
+      // Normalización y regla estricta de fecha (solo hoy o mañana; si excede, corrige a hoy)
       let fechaNorm = normalizarFecha(valFecha);
-      if (fechaNorm !== valFecha && valFecha) {
-        log.push(`Fecha normalizada a formato estándar: ${valFecha} -> ${fechaNorm}`);
-        valFecha = fechaNorm;
+      const fechaStrict = validarYCorregirFechaEstricta(fechaNorm);
+      if (fechaStrict.corregida) {
+        log.push(`📅 Regla estricta: fecha '${valFecha || 'vacía'}' fuera de rango → corregida automáticamente a hoy (${fechaStrict.fecha})`);
+      } else if (fechaStrict.fecha !== valFecha && valFecha) {
+        log.push(`Fecha normalizada a formato estándar: ${valFecha} -> ${fechaStrict.fecha}`);
       }
+      valFecha = fechaStrict.fecha;
 
       // Si devolver o descontar están vacíos o dicen nada, poner "no"
       if (!valDevolver.trim() || valDevolver.toLowerCase() === 'ninguno') {
