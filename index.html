@@ -1572,10 +1572,10 @@
       const tel = document.getElementById('g-tel').value.trim();
       const notas = document.getElementById('g-notas-gestor').value;
 
-      localStorage.setItem('gestor_nombre', nombre);
-      localStorage.setItem('gestor_ci', ci);
-      localStorage.setItem('gestor_tel', tel);
-      localStorage.setItem('gestor_notas_tarifas', notas);
+      if (nombre) localStorage.setItem('gestor_nombre', nombre);
+      if (ci) localStorage.setItem('gestor_ci', ci);
+      if (tel) localStorage.setItem('gestor_tel', tel);
+      if (notas !== null && notas !== undefined) localStorage.setItem('gestor_notas_tarifas', notas);
 
       // Memoria multicapa real: Guardar también en IndexedDB + sessionStorage de respaldo
       respaldarDatosActualesEnIDB();
@@ -2146,8 +2146,10 @@
       const precioMen = campos.precioMen;
       const total = campos.total;
       const devolver = campos.devolver || '';
-      const gestor = (campos.gestor || '').replace(/\s+de\s*$/i, '').trim();
-      const telGestor = limpiarTelefonoCubano(campos.telGestor);
+      const gestorGuardado = localStorage.getItem('gestor_nombre') || '';
+      const telGestorGuardado = localStorage.getItem('gestor_tel') || '';
+      const gestor = gestorGuardado || (campos.gestor || '').replace(/\s+de\s*$/i, '').trim();
+      const telGestor = telGestorGuardado || limpiarTelefonoCubano(campos.telGestor);
       const descGestor = campos.descGestor || '';
       const dirLocal = campos.dirLocal;
       const notasExtra = (campos.notasExtra || []).join(' | ');
@@ -2911,8 +2913,19 @@
         }
       }
 
-      if (valGestor) document.getElementById(`${pref}-gestor`).value = valGestor;
-      if (valTelGestor) document.getElementById(`${pref}-tel-gestor`).value = valTelGestor;
+      // NUNCA sobrescribir los datos guardados del gestor del usuario
+      const gSaved = localStorage.getItem('gestor_nombre') || '';
+      const tSaved = localStorage.getItem('gestor_tel') || '';
+      if (gSaved) {
+        document.getElementById(`${pref}-gestor`).value = gSaved;
+      } else if (valGestor) {
+        document.getElementById(`${pref}-gestor`).value = valGestor;
+      }
+      if (tSaved) {
+        document.getElementById(`${pref}-tel-gestor`).value = tSaved;
+      } else if (valTelGestor) {
+        document.getElementById(`${pref}-tel-gestor`).value = valTelGestor;
+      }
 
       // Mostrar log de correcciones en modal
       const cLog = document.getElementById('import-corrections-log');
