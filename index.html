@@ -2041,11 +2041,14 @@
       return s;
     }
 
-    // Extractor universal de campos (tolera falta de ":", espacios, tildes y variaciones)
+    // Extractor universal de campos (NUNCA roba etiquetas siguientes ni borra notas del usuario)
     function extraerCamposValeUniversal(rawInput) {
       const lineasLimpias = rawInput.split(/\r?\n/).map(limpiarLineaVale).filter(Boolean);
       const textoCompleto = lineasLimpias.join('\n');
       const esRecoger = /RECOGER\s+EN\s+EL\s+LOCAL/i.test(textoCompleto);
+
+      const esEtiquetaConocida = (l) => /^(?:Fecha|Nombre\s+del\s+Cliente|Cliente|C\.?I\.?|#?(?:De\s+)?Tel[eé]fono|Tel\.?|Direcci[oó]n|Pedido|Producto|Art[ií]culo|Cantidad|Precio|M[eé]todo\s+de\s+pago|Pago|Mensajer[ií]a|Total|Dinero\s+a\s+devolver|Devolver|Nombre\s+del\s+gestor|Gestor|Descontar|Factura)/i.test(l);
+      const lineasUsadas = new Set();
 
       const buscar = (patrones) => {
         for (let i = 0; i < lineasLimpias.length; i++) {
@@ -2053,26 +2056,29 @@
           for (const reg of patrones) {
             const m = l.match(reg);
             if (m && m[1] !== undefined) {
+              lineasUsadas.add(i);
               const val = m[1].trim();
               if (val) return val;
-              // Si el valor está vacío en esta línea pero la siguiente no es etiqueta, tomarla
-              if (i + 1 < lineasLimpias.length && !/^[A-Za-zÁÉÍÓÚÑáéíóúñ\s#]{2,30}:/.test(lineasLimpias[i + 1])) {
+              // Solo tomar la línea siguiente si NO es otra etiqueta conocida
+              if (i + 1 < lineasLimpias.length && !esEtiquetaConocida(lineasLimpias[i + 1])) {
+                lineasUsadas.add(i + 1);
                 return lineasLimpias[i + 1].trim();
               }
+              return '';
             }
           }
         }
         return '';
       };
 
-      return {
+      const res = {
         esRecoger,
         tipoVale: esRecoger ? 'recoger' : 'mensajeria',
         lineasLimpias,
         textoCompleto,
         fecha: buscar([/^Fecha\s*:?\s*(.*)$/i]),
         nombre: buscar([/^Nombre\s+del\s+Cliente\s*:?\s*(.*)$/i, /^Cliente\s*:?\s*(.*)$/i]),
-        ci: buscar([/^C\.?I\.?\s*:?\s*(.*)$/i]),
+        ci: buscar([/^C\.?I\.?\s*:\s*(.*)$/i]),
         telCli: buscar([/^[#]?(?:De\s+)?Tel[eé]fono\s+del\s+Cliente\s*:?\s*(.*)$/i, /^Tel[eé]fono\s*:?\s*(.*)$/i, /^Tel\.?\s*:?\s*(.*)$/i]),
         dirCli: buscar([/^Direcci[oó]n\s+del\s+cliente\s*:?\s*(.*)$/i, /^Direcci[oó]n\s*:?\s*(.*)$/i]),
         pedido: buscar([/^Pedido\s*:?\s*(.*)$/i, /^Producto\s*:?\s*(.*)$/i, /^Art[ií]culo\s*:?\s*(.*)$/i]),
@@ -2085,8 +2091,18 @@
         gestor: buscar([/^Nombre\s+del\s+gestor\s*:?\s*(.*)$/i, /^Gestor\s*:?\s*(.*)$/i]),
         telGestor: buscar([/^[#]?(?:De\s+)?Tel[eé]fono\s+del\s+Gestor\s*:?\s*(.*)$/i]),
         descGestor: buscar([/^Descontar\s+al\s+gestor\s*:?\s*(.*)$/i]),
-        dirLocal: buscar([/^Direcci[oó]n\s+del\s+local\s*:?\s*(.*)$/i])
+        dirLocal: buscar([/^Direcci[oó]n\s+del\s+local\s*:?\s*(.*)$/i]),
+        notasExtra: []
       };
+
+      // Conservar cualquier nota o línea adicional que el usuario haya escrito (NUNCA borrarla)
+      lineasLimpias.forEach((l, idx) => {
+        if (!lineasUsadas.has(idx) && !/^Factura\s+a\s+llenar/i.test(l) && !/^Factura\s*-/i.test(l)) {
+          res.notasExtra.push(l);
+        }
+      });
+
+      return res;
     }
 
     function capitalizarNombre(str) {
@@ -2125,60 +2141,54 @@
       const telCli = limpiarTelefonoCubano(campos.telCli);
       const dirCli = aplicarOrt(campos.dirCli);
       let pedido = aplicarOrt(campos.pedido);
-      const prodMatch = corregirNombreProductoAprendido(pedido);
-      if (prodMatch.nombre && prodMatch.nombre !== pedido && !pedido.includes('+') && !pedido.includes(',')) {
-        log.push(`Producto normalizado (Orama): '${pedido}' → '${prodMatch.nombre}'`);
-        pedido = prodMatch.nombre;
-      }
-      const cantidad = campos.cantidad || '1';
+      const cantidad = campos.cantidad || '';
       let precioArt = campos.precioArt;
-      if (!precioArt && prodMatch.precioSugerido) {
-        precioArt = `${prodMatch.precioSugerido} USD`;
-        log.push(`Precio sugerido del catálogo: ${precioArt}`);
-      }
-      const pago = campos.pago || 'Efectivo';
+      const pago = campos.pago || '';
       const precioMen = campos.precioMen;
       const total = campos.total;
-      const devolver = campos.devolver || 'no';
+      const devolver = campos.devolver || '';
       const gestor = (campos.gestor || '').replace(/\s+de\s*$/i, '').trim();
       const telGestor = limpiarTelefonoCubano(campos.telGestor);
-      const descGestor = campos.descGestor || 'no';
+      const descGestor = campos.descGestor || '';
       const dirLocal = campos.dirLocal;
+      const notasExtra = (campos.notasExtra || []).join(' | ');
 
       let diseno = '';
       if (esRecoger) {
         diseno = [
           '📝 Factura - RECOGER EN EL LOCAL',
+          notasExtra ? `📌 Nota: ${notasExtra}` : null,
           `📅 Fecha: ${fecha}`,
           `👤 Nombre del Cliente: ${nombre}`,
           `📞 Teléfono del Cliente: ${telCli}`,
           `📦 Pedido: ${pedido}`,
-          `🔢 Cantidad: ${cantidad}`,
+          `🔢 Cantidad: ${cantidad || '1'}`,
           `💰 Precio del artículo: ${precioArt}`,
           `💳 Método de pago: ${pago}`,
           `🏪 Dirección del local: ${dirLocal || 'Primera Mano'}`,
           `🧑‍💼 Nombre del gestor: ${gestor}`,
           `📱 Teléfono del Gestor: ${telGestor}`,
-          `📉 Descontar al gestor: ${descGestor}`
-        ].join('\n');
+          `📉 Descontar al gestor: ${descGestor || 'no'}`
+        ].filter(Boolean).join('\n');
       } else {
         diseno = [
           '📝 Factura - MENSAJERÍA',
+          notasExtra ? `📌 Nota: ${notasExtra}` : null,
           `📅 Fecha: ${fecha}`,
           `👤 Nombre del Cliente: ${nombre}`,
           ci ? `🪪 CI: ${ci}` : null,
           `📞 Teléfono del Cliente: ${telCli}`,
           `📍 Dirección del cliente: ${dirCli}`,
           `📦 Pedido: ${pedido}`,
-          `🔢 Cantidad: ${cantidad}`,
+          `🔢 Cantidad: ${cantidad || '1'}`,
           `💰 Precio del artículo: ${precioArt}`,
           `💳 Método de pago: ${pago}`,
           `🚚 Precio de la mensajería: ${precioMen}`,
           `💵 Total a Recoger: ${total}`,
-          `🔄 Dinero a devolver: ${devolver}`,
+          `🔄 Dinero a devolver: ${devolver || 'no'}`,
           `🧑‍💼 Nombre del gestor: ${gestor}`,
           `📱 Teléfono del Gestor: ${telGestor}`,
-          `📉 Descontar al gestor: ${descGestor}`
+          `📉 Descontar al gestor: ${descGestor || 'no'}`
         ].filter(Boolean).join('\n');
       }
 
@@ -2665,8 +2675,9 @@
 
       const pref = tipoVale === 'mensajeria' ? 'm' : 'r';
 
-      if (notaExtraida) {
-        document.getElementById(`${pref}-nota`).value = notaExtraida;
+      const notaFinal = notaExtraida || (campos.notasExtra && campos.notasExtra.length ? campos.notasExtra.join(' | ') : '');
+      if (notaFinal) {
+        document.getElementById(`${pref}-nota`).value = notaFinal;
       }
       if (valFecha) {
         document.getElementById(`${pref}-fecha`).value = valFecha;
@@ -2674,19 +2685,16 @@
       if (valNombre) {
         document.getElementById(`${pref}-nombre`).value = valNombre;
       }
-      if (tipoVale === 'mensajeria') {
+      if (tipoVale === 'mensajeria' && valCI) {
         document.getElementById('m-ci').value = valCI;
-        if (!valCI) {
-          log.push('Campo CI vacío (se mantiene como Opcional)');
-        }
       }
       if (valTelCliente) {
         document.getElementById(`${pref}-tel`).value = valTelCliente;
       }
 
-      // Artículos / Pedidos: Segmentación inteligente con catálogo oficial de Primera Mano
+      // Artículos / Pedidos: solo reemplazar si se extrajo al menos un pedido (nunca borrar los del usuario)
       const pedContainer = document.getElementById(`${pref}-pedidos-container`);
-      pedContainer.innerHTML = '';
+      if (valPedido) pedContainer.innerHTML = '';
 
       // Catálogo oficial de artículos ordenado por especificidad
       const CATALOGO_ARTICULOS = [
@@ -2790,11 +2798,17 @@
         log.push(`Detectados y separados ${listaArticulos.length} artículos en el pedido`);
       }
 
-      // Cantidades: extraer lista de números
+      // Cantidades: extraer lista de números (incluye formatos como "1+1", "2, 1", "1 y 1")
       let listaCantidades = [];
       if (valCantidad) {
-        let cParts = valCantidad.split(/[,y\s]+/).filter(x => /^\d+$/.test(x));
-        listaCantidades = cParts;
+        let cParts = valCantidad.split(/[,+y\s]+/).filter(x => /^\d+$/.test(x));
+        if (cParts.length > 1 && listaArticulos.length === 1) {
+          // Ej: Cantidad: 1+1 para un solo artículo -> sumar (2)
+          const suma = cParts.reduce((a, b) => a + parseInt(b, 10), 0);
+          listaCantidades = [String(suma)];
+        } else {
+          listaCantidades = cParts;
+        }
       }
 
       // Si la cantidad total declarada coincide con el número de artículos separados y solo había un número (ej: Cantidad: 2 para 2 artículos)
@@ -2802,22 +2816,22 @@
       if (listaCantidades.length === listaArticulos.length) {
         asignacionCantidades = listaCantidades;
       } else if (listaCantidades.length === 1 && parseInt(listaCantidades[0]) === listaArticulos.length && listaArticulos.length > 1) {
-        // Ejemplo: Cantidad: 2 y 2 artículos -> Cada uno es cantidad 1
         asignacionCantidades = listaArticulos.map(() => '1');
         log.push(`Cantidad total distribuida: 1 para cada uno de los ${listaArticulos.length} artículos`);
       } else {
         asignacionCantidades = listaCantidades;
       }
 
-      // Extracción de precios individuales por producto
+      // Extracción de precios individuales por producto (ignora equivalentes en CUP entre paréntesis como "(23,640)")
       let listaPreciosExtraidos = [];
       if (valPrecioArt) {
-        let cleanPrecios = valPrecioArt.replace(/usd|cup|mn|\$/gi, ' ').trim();
-        let tokens = cleanPrecios.split(/[,\n]+/).map(t => t.trim()).filter(Boolean);
+        let sinParentesis = valPrecioArt.replace(/\([^)]*\)/g, ' ');
+        let cleanPrecios = sinParentesis.replace(/usd|cup|mn|\$/gi, ' ').trim();
+        let tokens = cleanPrecios.split(/[,\+\n]+/).map(t => t.trim()).filter(Boolean);
         tokens.forEach(tok => {
           tok.split(/\s+/).filter(Boolean).forEach(s => {
             let n = parseFloat(s);
-            if (!isNaN(n)) listaPreciosExtraidos.push(n);
+            if (!isNaN(n) && n > 0) listaPreciosExtraidos.push(n);
           });
         });
       }
