@@ -1,5 +1,5 @@
 // Versión de caché dinámica: cada vez que actualices el código, cambia este número
-const CACHE_VERSION = 'v2.8.0';
+const CACHE_VERSION = 'v2.9.0';
 const CACHE_NAME = `vales-primera-mano-${CACHE_VERSION}`;
 
 const ASSETS_TO_CACHE = [
@@ -10,66 +10,68 @@ const ASSETS_TO_CACHE = [
   './icons/icon-512.png'
 ];
 
-// Instalación: descarga y almacena en caché todos los activos
+// Instalación: descarga y almacena en caché todos los activos esenciales para modo 100% offline.
+// NO llamamos a skipWaiting() aquí automáticamente para no recargar la app mientras el usuario trabaja.
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(ASSETS_TO_CACHE);
     })
   );
-  // Fuerza a que el nuevo Service Worker tome control de inmediato
-  self.skipWaiting();
 });
 
-// Activación: elimina cachés viejas para liberar espacio y renovar
+// Activación: elimina cachés de versiones anteriores sin tocar localStorage ni IndexedDB del usuario.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
           if (key !== CACHE_NAME) {
-            console.log('Borrando caché antigua:', key);
             return caches.delete(key);
           }
+          return Promise.resolve();
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-// Estrategia Network-First para index.html cuando haya internet (con fallback inmediato a caché offline)
-// y Cache-First con actualización de fondo para recursos pesados
+// Estrategia Offline-First (Cache-First):
+// La app abre al instante desde caché sin depender de internet (como una APK instalada).
+// Las actualizaciones se detectan mediante registration.update() cuando hay conexión ocasional.
 self.addEventListener('fetch', (event) => {
-  const requestUrl = new URL(event.request.url);
+  // Solo interceptamos peticiones GET del mismo origen (http/https)
+  if (event.request.method !== 'GET') return;
 
-  // Para navegaciones o documentos (index.html), intentamos red primero si hay conexión
-  // para capturar cambios al instante. Si no hay internet o falla, responde inmediatamente de la caché.
+  const requestUrl = new URL(event.request.url);
+  if (requestUrl.origin !== self.location.origin) return;
+
+  // Para navegaciones / documento principal: siempre responder al instante desde caché
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
-          // Si obtuvimos respuesta de la red, actualizamos la copia en caché silenciosamente
+      caches.match('./index.html').then((cachedDoc) => {
+        if (cachedDoc) {
+          return cachedDoc;
+        }
+        return fetch(event.request).then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
           }
           return networkResponse;
-        })
-        .catch(() => {
-          // Sin conexión: cargar instantáneamente desde caché offline
-          return caches.match(event.request).then((cachedResponse) => {
-            return cachedResponse || caches.match('./index.html');
-          });
-        })
+        }).catch(() => caches.match('./'));
+      })
     );
     return;
   }
 
-  // Para el resto de archivos (imágenes, manifest, etc.): Caché primero, pero actualizando caché en red
+  // Para el resto de activos locales (iconos, manifest, etc.): Cache-First con fallback a red
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request)
+      if (cachedResponse) {
+        return cachedResponse;
+      }
+      return fetch(event.request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const responseClone = networkResponse.clone();
@@ -77,16 +79,12 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => {
-          // Fallo de red tolerado (offline)
-        });
-
-      return cachedResponse || fetchPromise;
+        .catch(() => new Response('', { status: 503, statusText: 'Offline' }));
     })
   );
 });
 
-// Escuchar mensaje para forzar actualización inmediata
+// Escuchar mensaje desde la app para aplicar la nueva versión cuando el usuario lo autorice
 self.addEventListener('message', (event) => {
   if (event.data && event.data.action === 'skipWaiting') {
     self.skipWaiting();
