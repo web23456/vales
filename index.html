@@ -1328,37 +1328,39 @@
     function recalcularPreciosYTotales(prefix) {
       const container = document.getElementById(`${prefix}-pedidos-container`);
       let sumaUSD = 0;
-      let preciosValidosUSD = [];
+      let etiquetasArtUSD = [];
+      let totalUnidades = 0;
 
       container.querySelectorAll('.pedido-item').forEach(item => {
         const cant = parseFloat(item.querySelector('.dyn-cant').value) || 1;
         const pUnit = parseFloat(item.querySelector('.dyn-precio-unit').value) || 0;
         if (pUnit > 0) {
-          sumaUSD += (cant * pUnit);
-          preciosValidosUSD.push(pUnit);
+          const sub = (typeof Decimal !== 'undefined') ? new Decimal(cant).times(pUnit).toNumber() : (cant * pUnit);
+          sumaUSD = (typeof Decimal !== 'undefined') ? new Decimal(sumaUSD).plus(sub).toNumber() : (sumaUSD + sub);
+          totalUnidades += cant;
+          etiquetasArtUSD.push(cant > 1 ? `${cant}x${pUnit}` : `${pUnit}`);
         }
       });
 
       const pSel = document.getElementById(`${prefix}-pago`).value;
       const esMN = pSel.toLowerCase().includes('nacional');
-      const tasaToque = parseFloat(document.getElementById(`${prefix}-toque`).value) || 0;
+      const tasaToque = parsearMontoCUP(document.getElementById(`${prefix}-toque`).value) || 0;
 
       const campoPrecioArt = document.getElementById(`${prefix}-precio`);
 
       if (sumaUSD > 0) {
         if (esMN && tasaToque > 0) {
-          let sumaCUP = sumaUSD * tasaToque;
-          let preciosCUP = preciosValidosUSD.map(p => Math.round(p * tasaToque));
-          if (preciosCUP.length > 1) {
-            campoPrecioArt.value = `${preciosCUP.join(', ')} CUP (Total: ${sumaCUP.toLocaleString('es-ES')} CUP @ ${tasaToque})`;
+          const sumaCUP = Math.round(sumaUSD * tasaToque);
+          if (etiquetasArtUSD.length > 1 || totalUnidades > 1) {
+            campoPrecioArt.value = `${etiquetasArtUSD.join(', ')} USD (${sumaCUP.toLocaleString('es-ES')} CUP @ ${tasaToque})`;
           } else {
-            campoPrecioArt.value = `${sumaCUP.toLocaleString('es-ES')} CUP (@ ${tasaToque})`;
+            campoPrecioArt.value = `${sumaUSD} USD (${sumaCUP.toLocaleString('es-ES')} CUP @ ${tasaToque})`;
           }
         } else {
-          if (preciosValidosUSD.length > 1) {
-            campoPrecioArt.value = preciosValidosUSD.join(', ') + ' (Total: ' + sumaUSD + ' USD)';
+          if (etiquetasArtUSD.length > 1 || totalUnidades > 1) {
+            campoPrecioArt.value = `${etiquetasArtUSD.join(', ')} (Total: ${sumaUSD} USD)`;
           } else {
-            campoPrecioArt.value = sumaUSD + ' USD';
+            campoPrecioArt.value = `${sumaUSD} USD`;
           }
         }
       }
@@ -1367,10 +1369,10 @@
         recalcularTotalMensajeria();
       } else {
         if (esMN && tasaToque > 0 && sumaUSD > 0) {
-          let sumaCUP = sumaUSD * tasaToque;
+          const sumaCUP = Math.round(sumaUSD * tasaToque);
           document.getElementById('r-total').value = `${sumaCUP.toLocaleString('es-ES')} CUP`;
         } else {
-          document.getElementById('r-total').value = sumaUSD > 0 ? (sumaUSD + ' USD') : campoPrecioArt.value;
+          document.getElementById('r-total').value = sumaUSD > 0 ? `${sumaUSD} USD` : campoPrecioArt.value;
         }
       }
     }
@@ -1379,14 +1381,15 @@
     function recalcularTotalMensajeria() {
       const container = document.getElementById('m-pedidos-container');
       let sumaArtUSD = 0;
-      let preciosArrayUSD = [];
+      let subtotalesArrayUSD = [];
 
       container.querySelectorAll('.pedido-item').forEach(item => {
         const cant = parseFloat(item.querySelector('.dyn-cant').value) || 1;
         const pUnit = parseFloat(item.querySelector('.dyn-precio-unit').value) || 0;
         if (pUnit > 0) {
-          sumaArtUSD += (cant * pUnit);
-          preciosArrayUSD.push(pUnit);
+          const sub = (typeof Decimal !== 'undefined') ? new Decimal(cant).times(pUnit).toNumber() : (cant * pUnit);
+          sumaArtUSD = (typeof Decimal !== 'undefined') ? new Decimal(sumaArtUSD).plus(sub).toNumber() : (sumaArtUSD + sub);
+          subtotalesArrayUSD.push(sub);
         }
       });
 
@@ -1436,7 +1439,7 @@
         let totalCUP = artCUP + devCUP;
         
         let detalleCUP = "";
-        let preciosArrayCUP = preciosArrayUSD.map(p => Math.round(p * tasaToque));
+        let preciosArrayCUP = subtotalesArrayUSD.map(p => Math.round(p * tasaToque));
         if (devCUP > 0 && preciosArrayCUP.length > 0) {
           detalleCUP = `${preciosArrayCUP.join(',')} mas ${devCUP} d ( Total: ${totalCUP.toLocaleString('es-ES')} CUP )`;
         } else if (devCUP > 0 && artCUP > 0) {
@@ -1462,8 +1465,8 @@
         // Modo estándar USD
         let totalUSD = sumaArtUSD + devolverUSD;
         let detalleUSD = "";
-        if (devolverUSD > 0 && preciosArrayUSD.length > 0) {
-          detalleUSD = `${preciosArrayUSD.join(',')} mas ${devolverUSD} d ( Total: ${totalUSD} USD )`;
+        if (devolverUSD > 0 && subtotalesArrayUSD.length > 0) {
+          detalleUSD = `${subtotalesArrayUSD.join(',')} mas ${devolverUSD} d ( Total: ${totalUSD} USD )`;
         } else if (devolverUSD > 0 && sumaArtUSD > 0) {
           detalleUSD = `${sumaArtUSD} mas ${devolverUSD} d ( Total: ${totalUSD} USD )`;
         } else {
