@@ -1728,6 +1728,15 @@
         mostrarToast(`📅 Fecha fuera de rango corregida automáticamente a hoy (${fCheckM.fecha}).`);
       }
 
+      // Si eligió Moneda Nacional y no llenó "Valor del dólar", pedirle que lo llene (solo para el valor del producto)
+      const esPagoMNM = document.getElementById("m-pago").value.toLowerCase().includes('nacional');
+      const tasaM = parsearMontoCUP(document.getElementById("m-toque").value) || 0;
+      if (esPagoMNM && tasaM < 100) {
+        alertaElegante('💱 Falta el Valor del dólar', 'Seleccionaste Moneda Nacional. Por favor llena el campo "Valor del dólar" (ej: 320) para calcular el valor del producto.', 'warning');
+        document.getElementById("m-toque").focus();
+        return;
+      }
+
       // Recalcular siempre el total oficial (productos + devolver + mensajería CUP) antes de enviar
       recalcularTotalMensajeria();
 
@@ -1775,6 +1784,9 @@
       mensaje += `${e} _Precio de la mensajería:_ ` + document.getElementById("m-precio-mensajeria").value.trim() + " " + document.getElementById("m-moneda-mensajeria").value + "\n";
       mensaje += `${e} _Total a Recoger:_ ` + document.getElementById("m-total").value.trim() + "\n";
       mensaje += `${e} _Dinero a devolver:_ ` + document.getElementById("m-devolver").value.trim() + "\n";
+      if (tasaM >= 100) {
+        mensaje += `${e} _Valor del dólar:_ ` + tasaM + "\n";
+      }
       mensaje += `${e} _Nombre del gestor:_ ` + document.getElementById("m-gestor").value.trim() + "\n";
       mensaje += `${e} _Teléfono del Gestor:_ ` + document.getElementById("m-tel-gestor").value.trim() + "\n";
       mensaje += `${e} _Descontar al gestor:_ ` + document.getElementById("m-desc-gestor").value.trim() + "\n";
@@ -1813,6 +1825,15 @@
       if (fCheckR.corregida) {
         document.getElementById("r-fecha").value = fCheckR.fecha;
         mostrarToast(`📅 Fecha fuera de rango corregida automáticamente a hoy (${fCheckR.fecha}).`);
+      }
+
+      // Si eligió Moneda Nacional y no llenó "Valor del dólar", pedirle que lo llene (solo para el valor del producto)
+      const esPagoMNR = document.getElementById("r-pago").value.toLowerCase().includes('nacional');
+      const tasaR = parsearMontoCUP(document.getElementById("r-toque").value) || 0;
+      if (esPagoMNR && tasaR < 100) {
+        alertaElegante('💱 Falta el Valor del dólar', 'Seleccionaste Moneda Nacional. Por favor llena el campo "Valor del dólar" (ej: 320) para calcular el valor del producto.', 'warning');
+        document.getElementById("r-toque").focus();
+        return;
       }
 
       // Recalcular siempre el total oficial (solo productos, sin mensajería) antes de enviar
@@ -1855,6 +1876,9 @@
       mensaje += `${e} _Precio del artículo:_ ` + document.getElementById("r-precio").value.trim() + "\n";
       mensaje += `${e} _Método de pago:_ ` + document.getElementById("r-pago").value + "\n";
       mensaje += `${e} _Total a Recoger:_ ` + document.getElementById("r-total").value.trim() + "\n";
+      if (tasaR >= 100) {
+        mensaje += `${e} _Valor del dólar:_ ` + tasaR + "\n";
+      }
       mensaje += `${e} _Nombre del gestor:_ ` + document.getElementById("r-gestor").value.trim() + "\n";
       mensaje += `${e} _Teléfono del Gestor:_ ` + document.getElementById("r-tel-gestor").value.trim() + "\n";
       mensaje += `${e} _Dirección del local:_ ` + document.getElementById("r-direccion").value.trim() + "\n";
@@ -2158,6 +2182,7 @@
         precioMen: buscar([/^Precio\s+de\s+la\s+mensajer[ií]a\s*:?\s*(.*)$/i, /^Mensajer[ií]a\s*:?\s*(.*)$/i]),
         total: buscar([/^Total\s+a\s+Reco[jg]er\s*:?\s*(.*)$/i, /^Total\s*:?\s*(.*)$/i]),
         devolver: buscar([/^Dinero\s+a\s+devolver\s*:?\s*(.*)$/i, /^Devolver\s*:?\s*(.*)$/i]),
+        valorDolar: buscar([/^(?:Valor\s+del\s+d[oó]lar|Tasa(?:\s+del\s+d[oó]lar)?|D[oó]lar\s+a)\s*:?\s*(.*)$/i]),
         gestor: buscar([/^Nombre\s+del\s+(?:gestor|comercial)\s*:?\s*(.*)$/i, /^(?:Gestor|Comercial)\s*:?\s*(.*)$/i]),
         telGestor: buscar([/^[#]?\s*(?:De\s+)?Tel[eé]fono\s+del\s+(?:Gestor|Comercial)\s*:?\s*(.*)$/i]),
         descGestor: buscar([/^Descontar\s+al\s+gestor\s*:?\s*(.*)$/i]),
@@ -3217,6 +3242,16 @@
           pSel.value = 'USD';
         }
         toggleOpcionToque(pref);
+        if (campos.valorDolar) {
+          const mTasa = String(campos.valorDolar).match(/\d{3,4}/);
+          if (mTasa) {
+            const toqueEl = document.getElementById(`${pref}-toque`);
+            if (toqueEl) {
+              toqueEl.value = mTasa[0];
+              recalcularPreciosYTotales(pref);
+            }
+          }
+        }
       }
       const descuadreImp = verificarMatematicaTotalVale(campos);
       if (descuadreImp) {
