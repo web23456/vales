@@ -12,6 +12,9 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
 
+  <!-- Motor local 100% offline de direcciones de La Habana (extraído de tienda/primera-mano-informacion) -->
+  <script src="direcciones-habana.js" defer></script>
+
   <!-- Bibliotecas profesionales (cacheadas por sw.js para uso 100% offline) -->
   <script src="https://cdn.jsdelivr.net/npm/decimal.js@10.4.3/decimal.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" defer></script>
@@ -2585,9 +2588,24 @@
       return _corregirProductoBase(nombreOriginal);
     };
 
-    // Mejora de detectarMunicipioPorDireccion con Fuse.js por n-gramas
+    // Mejora de detectarMunicipioPorDireccion con Motor HabanaDirecciones 5.0 (100% offline) + Fuse.js
     const _detectarMunBase = detectarMunicipioPorDireccion;
     detectarMunicipioPorDireccion = function(direccion) {
+      if (typeof HabanaDirecciones !== 'undefined' && typeof HabanaDirecciones.analizar === 'function' && direccion && direccion.trim().length >= 3) {
+        try {
+          const r = HabanaDirecciones.analizar(direccion);
+          if (r && r.encontrado && r.municipio) {
+            return {
+              municipio: r.municipio,
+              lugar: r.barrio || r.municipio,
+              confianza: r.confianza,
+              lat: r.lat,
+              lng: r.lng,
+              googleMapsUrl: r.googleMapsUrl
+            };
+          }
+        } catch (e) {}
+      }
       const exacto = _detectarMunBase(direccion);
       if (exacto) return exacto;
       const fuse = obtenerFuseGeoHabana();
@@ -2603,6 +2621,30 @@
       }
       return null;
     };
+
+    // Indicador en vivo 100% offline de municipio y barrio debajo de Dirección del cliente (#m-dir)
+    document.addEventListener('DOMContentLoaded', () => {
+      const dirInput = document.getElementById('m-dir');
+      if (!dirInput) return;
+      const badge = document.createElement('div');
+      badge.id = 'm-dir-geo-badge';
+      badge.style.cssText = 'font-size:0.78rem; color:#25D366; margin-top:4px; min-height:16px;';
+      dirInput.insertAdjacentElement('afterend', badge);
+      const actualizarGeoBadge = () => {
+        const val = dirInput.value.trim();
+        if (val.length < 3) { badge.textContent = ''; return; }
+        const geo = detectarMunicipioPorDireccion(val);
+        if (geo) {
+          badge.style.color = '#25D366';
+          badge.textContent = `📍 ${geo.municipio}${geo.lugar && geo.lugar !== geo.municipio ? ' · ' + geo.lugar : ''}${geo.confianza ? ' (' + geo.confianza + '%)' : ''}`;
+        } else {
+          badge.style.color = '#ffaa00';
+          badge.textContent = '📍 Municipio no identificado aún (agrega reparto o municipio)';
+        }
+      };
+      dirInput.addEventListener('input', actualizarGeoBadge);
+      dirInput.addEventListener('change', actualizarGeoBadge);
+    });
 
     // Notificación profesional con SweetAlert2 (fallback al toast nativo si no ha cargado)
     function alertaElegante(titulo, texto, icono = 'info') {
