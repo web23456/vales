@@ -1800,7 +1800,7 @@
 
     // ==================== GENERAR RECOGER EN LOCAL ====================
     function procesarEnvioRecoger() {
-      const ids = ['r-fecha', 'r-nombre', 'r-tel', 'r-precio', 'r-pago', 'r-total', 'r-gestor', 'r-tel-gestor', 'r-direccion'];
+      const ids = ['r-fecha', 'r-nombre', 'r-tel', 'r-precio', 'r-pago', 'r-total', 'r-gestor', 'r-tel-gestor'];
       for (let i = 0; i < ids.length; i++) {
         const val = document.getElementById(ids[i]).value.trim();
         if (!val) {
@@ -2520,8 +2520,8 @@
       if (datos.fecha && datos.fecha > hoyISO) {
         alertas.push(`🚨 Fecha futura detectada (${datos.fecha} > hoy ${hoyISO}).`);
       }
-      if (!datos.nombre || datos.nombre.trim().length < 3) {
-        alertas.push('⚠️ Falta el nombre completo del cliente.');
+      if (!datos.nombre || datos.nombre.trim().length < 2) {
+        alertas.push('⚠️ Falta el nombre o apodo del cliente.');
       }
       const telC = (datos.telCli || '').replace(/\D/g, '');
       const telG = (datos.telGestor || '').replace(/\D/g, '');
@@ -2531,7 +2531,8 @@
       if (telC.length >= 8 && telG.length >= 8 && telC.slice(-8) === telG.slice(-8)) {
         alertas.push('🚨 Alerta antifraude: el teléfono del cliente coincide con el del gestor.');
       }
-      if (datos.dirCli) {
+      // Auditoría geográfica solo para Mensajería (en Recoger en el local la dirección es la del local por defecto)
+      if (!datos.esRecoger && datos.dirCli) {
         const geo = detectarMunicipioPorDireccion(datos.dirCli);
         if (geo) {
           alertas.push(`📍 Municipio detectado: ${geo.municipio} (por "${geo.lugar}").`);
