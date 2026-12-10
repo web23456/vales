@@ -1,5 +1,5 @@
 // Versión de caché dinámica: cada vez que actualices el código, cambia este número
-const CACHE_VERSION = 'v3.1.0';
+const CACHE_VERSION = 'v3.2.0';
 const CACHE_NAME = `vales-primera-mano-${CACHE_VERSION}`;
 
 const ASSETS_TO_CACHE = [
@@ -10,17 +10,33 @@ const ASSETS_TO_CACHE = [
   './icons/icon-512.png'
 ];
 
-// Instalación: descarga y almacena en caché todos los activos esenciales para modo 100% offline.
-// NO llamamos a skipWaiting() aquí automáticamente para no recargar la app mientras el usuario trabaja.
+const EXTERNAL_LIBS_TO_CACHE = [
+  'https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js',
+  'https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js',
+  'https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js',
+  'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'
+];
+
+// Instalación: descarga y almacena en caché los activos esenciales + librerías CDN (resiliente)
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await cache.addAll(ASSETS_TO_CACHE);
+      // Cachear librerías externas sin bloquear la instalación si falla alguna red lenta
+      await Promise.allSettled(
+        EXTERNAL_LIBS_TO_CACHE.map((url) =>
+          fetch(url, { mode: 'cors' })
+            .then((res) => {
+              if (res && res.ok) return cache.put(url, res);
+            })
+            .catch(() => {})
+        )
+      );
     })
   );
 });
 
-// Activación: elimina cachés de versiones anteriores sin tocar localStorage ni IndexedDB del usuario.
+// Activación: elimina cachés viejas sin tocar localStorage ni IndexedDB del usuario
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -36,23 +52,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Estrategia Offline-First (Cache-First):
-// La app abre al instante desde caché sin depender de internet (como una APK instalada).
-// Las actualizaciones se detectan mediante registration.update() cuando hay conexión ocasional.
+// Estrategia Offline-First (Cache-First) para app local y librerías CDN cacheadas
 self.addEventListener('fetch', (event) => {
-  // Solo interceptamos peticiones GET del mismo origen (http/https)
   if (event.request.method !== 'GET') return;
 
   const requestUrl = new URL(event.request.url);
-  if (requestUrl.origin !== self.location.origin) return;
+  const isSameOrigin = requestUrl.origin === self.location.origin;
+  const isAllowedCdn = requestUrl.origin === 'https://cdn.jsdelivr.net';
 
-  // Para navegaciones / documento principal: siempre responder al instante desde caché
-  if (event.request.mode === 'navigate' || event.request.destination === 'document') {
+  if (!isSameOrigin && !isAllowedCdn) return;
+
+  // Navegaciones / documento principal: siempre responder al instante desde caché
+  if (isSameOrigin && (event.request.mode === 'navigate' || event.request.destination === 'document')) {
     event.respondWith(
       caches.match('./index.html').then((cachedDoc) => {
-        if (cachedDoc) {
-          return cachedDoc;
-        }
+        if (cachedDoc) return cachedDoc;
         return fetch(event.request).then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const clone = networkResponse.clone();
@@ -65,12 +79,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Para el resto de activos locales (iconos, manifest, etc.): Cache-First con fallback a red
+  // Activos locales y librerías CDN: Cache-First con respaldo a red
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        return cachedResponse;
-      }
+      if (cachedResponse) return cachedResponse;
       return fetch(event.request)
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
