@@ -1043,17 +1043,32 @@
       // Seleccionar un emoji aleatorio serio para la sesión
       aplicarNuevoEmoji();
 
-      // Cargar gestor guardado si existe
-      cargarDatosGestorEnFormularios();
+      // Restaurar respaldo desde IndexedDB si localStorage fue limpiado, luego cargar formularios
+      restaurarMemoriaMulticapa().finally(() => {
+        cargarDatosGestorEnFormularios();
+      });
 
-      // Registro inteligente del Service Worker
+      // Registro inteligente del Service Worker (Offline-First + actualización ocasional)
       registrarServiceWorker();
     });
 
-    // Gestión del Service Worker y Actualizaciones
+    // Intervalo mínimo entre comprobaciones automáticas de actualización (6 horas)
+    const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+    function comprobarActualizacionOcasional(reg) {
+      if (!reg || !navigator.onLine) return;
+      const lastCheck = parseInt(localStorage.getItem('vales_last_update_check') || '0', 10);
+      const now = Date.now();
+      if (now - lastCheck >= UPDATE_CHECK_INTERVAL_MS) {
+        localStorage.setItem('vales_last_update_check', String(now));
+        reg.update().catch(() => {});
+      }
+    }
+
+    // Gestión del Service Worker y Actualizaciones (Offline-First)
     function registrarServiceWorker() {
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('sw.js').then((reg) => {
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
           swRegistration = reg;
 
           // Si ya hay un SW esperando ser activado
@@ -1061,9 +1076,10 @@
             notificarNuevaVersion(reg.waiting);
           }
 
-          // Detectar cuando se descarga un SW nuevo
+          // Detectar cuando se descarga un SW nuevo en segundo plano
           reg.addEventListener('updatefound', () => {
             const installingWorker = reg.installing;
+            if (!installingWorker) return;
             installingWorker.addEventListener('statechange', () => {
               if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
                 notificarNuevaVersion(installingWorker);
@@ -1071,20 +1087,25 @@
             });
           });
 
-          // Verificar si hay actualizaciones en el servidor al abrir si está online
-          if (navigator.onLine) {
-            reg.update().catch(() => {});
-          }
+          // Verificar si hay actualizaciones ocasionalmente al abrir si está online
+          comprobarActualizacionOcasional(reg);
+
+          // Volver a comprobar si recupera internet y ya pasó el intervalo
+          window.addEventListener('online', () => {
+            comprobarActualizacionOcasional(reg);
+          });
         }).catch((err) => {
           console.warn('Error registrando Service Worker:', err);
         });
 
-        // Recargar automáticamente cuando el nuevo Service Worker tome control
+        // Recargar automáticamente cuando el nuevo Service Worker tome control (sin perder datos)
         let refreshing = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
           if (!refreshing) {
             refreshing = true;
-            window.location.reload();
+            respaldarDatosActualesEnIDB().finally(() => {
+              window.location.reload();
+            });
           }
         });
       }
@@ -1094,24 +1115,28 @@
       newWorkerWaiting = worker;
       const banner = document.getElementById('new-version-banner');
       if (banner) banner.style.display = 'flex';
-      mostrarToast("✨ ¡Nueva actualización encontrada! Pulsa 'Actualizar Ahora'");
+      mostrarToast("✨ ¡Nueva actualización lista! Pulsa 'Actualizar Ahora' (tus datos no se pierden).");
     }
 
-    function aplicarNuevaVersion() {
+    async function aplicarNuevaVersion() {
+      // Asegurar respaldo en IndexedDB antes de aplicar la actualización
+      await respaldarDatosActualesEnIDB();
+
       if (newWorkerWaiting) {
         newWorkerWaiting.postMessage({ action: 'skipWaiting' });
       } else if (swRegistration && swRegistration.waiting) {
         swRegistration.waiting.postMessage({ action: 'skipWaiting' });
-      } else {
-        // Forzar recarga limpiando cachés en navegador si no responde el SW
-        if ('caches' in window) {
-          caches.keys().then((names) => {
-            for (let name of names) caches.delete(name);
-            window.location.reload(true);
-          });
-        } else {
-          window.location.reload(true);
+      } else if (navigator.onLine) {
+        if (swRegistration) {
+          await swRegistration.update().catch(() => {});
+          if (swRegistration.waiting) {
+            swRegistration.waiting.postMessage({ action: 'skipWaiting' });
+            return;
+          }
         }
+        window.location.reload();
+      } else {
+        mostrarToast("⚠️ Sin conexión. La app seguirá funcionando offline con tus datos guardados.");
       }
     }
 
@@ -1124,15 +1149,16 @@
       mostrarToast("Buscando cambios en GitHub...");
 
       try {
+        localStorage.setItem('vales_last_update_check', String(Date.now()));
         if (swRegistration) {
           await swRegistration.update();
           setTimeout(() => {
-            if (!newWorkerWaiting && (!swRegistration.waiting)) {
+            if (!newWorkerWaiting && !swRegistration.waiting) {
               mostrarToast("✅ Ya tienes la versión más reciente instalada.");
             }
-          }, 1200);
+          }, 1500);
         } else {
-          window.location.reload(true);
+          window.location.reload();
         }
       } catch (err) {
         mostrarToast("No se pudo comprobar la versión.");
@@ -1435,18 +1461,89 @@
       }
     }
 
+    // Memoria Multicapa real: IndexedDB + localStorage (protege los datos ante actualizaciones)
+    const IDB_NAME = 'vales_pm_db';
+    const IDB_STORE = 'user_data';
+    const USER_DATA_KEYS = ['gestor_nombre', 'gestor_ci', 'gestor_tel', 'gestor_notas_tarifas'];
+
+    function abrirIDB() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) return reject(new Error('IndexedDB no disponible'));
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function guardarEnIDB(clave, valor) {
+      try {
+        const db = await abrirIDB();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(valor, clave);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) {}
+    }
+
+    async function leerDeIDB(clave) {
+      try {
+        const db = await abrirIDB();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(clave);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (e) {
+        return undefined;
+      }
+    }
+
+    async function respaldarDatosActualesEnIDB() {
+      for (const k of USER_DATA_KEYS) {
+        const val = localStorage.getItem(k);
+        if (val !== null) {
+          await guardarEnIDB(k, val);
+        }
+      }
+    }
+
+    async function restaurarMemoriaMulticapa() {
+      for (const k of USER_DATA_KEYS) {
+        const localVal = localStorage.getItem(k);
+        if (!localVal) {
+          const idbVal = await leerDeIDB(k);
+          if (idbVal !== undefined && idbVal !== null && idbVal !== '') {
+            localStorage.setItem(k, idbVal);
+          }
+        } else {
+          // Mantener sincronizado en IndexedDB
+          await guardarEnIDB(k, localVal);
+        }
+      }
+    }
+
     function guardarGestor() {
       const nombre = document.getElementById('g-nombre').value.trim();
       const ci = document.getElementById('g-ci').value.trim();
       const tel = document.getElementById('g-tel').value.trim();
       const notas = document.getElementById('g-notas-gestor').value;
 
-      if (nombre) localStorage.setItem('gestor_nombre', nombre);
-      if (ci) localStorage.setItem('gestor_ci', ci);
-      if (tel) localStorage.setItem('gestor_tel', tel);
+      localStorage.setItem('gestor_nombre', nombre);
+      localStorage.setItem('gestor_ci', ci);
+      localStorage.setItem('gestor_tel', tel);
       localStorage.setItem('gestor_notas_tarifas', notas);
 
-      // Memoria multicapa: Guardar también en IndexedDB / cache de respaldo si está disponible
+      // Memoria multicapa real: Guardar también en IndexedDB + sessionStorage de respaldo
+      respaldarDatosActualesEnIDB();
       try {
         if (window.sessionStorage) {
           sessionStorage.setItem('gestor_notas_tarifas_backup', notas);
@@ -1474,11 +1571,14 @@
       }
     }
 
+    let toastTimeout = null;
     function mostrarToast(mensaje) {
       const t = document.getElementById('notification');
+      if (!t) return;
       t.innerText = mensaje;
       t.style.display = 'block';
-      setTimeout(() => {
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
         t.style.display = 'none';
       }, 3500);
     }
