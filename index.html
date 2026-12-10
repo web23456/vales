@@ -1408,9 +1408,19 @@
       // Mensajería (usa parsearMontoCUP de Gestores Bot para CUP para no cortar "2.500" -> "2.5")
       const precioMenStr = document.getElementById('m-precio-mensajeria').value.trim();
       const monMen = document.getElementById('m-moneda-mensajeria').value;
-      const numMen = monMen === 'USD'
+      const numMenBruto = monMen === 'USD'
         ? (parseFloat(precioMenStr.replace(',', '.').replace(/[^\d.]/g, '')) || 0)
         : (parsearMontoCUP(precioMenStr) || 0);
+
+      // Descontar al gestor (si tiene monto en CUP, se resta de la mensajería que paga el cliente)
+      const descGestorEl = document.getElementById('m-desc-gestor');
+      const descGestorStr = descGestorEl ? descGestorEl.value.trim() : '';
+      let descGestorCUP = 0;
+      if (descGestorStr && !/^(?:no|ningun[oa]?|nada|0|-)$/i.test(descGestorStr)) {
+        const mDesc = descGestorStr.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
+        if (mDesc) descGestorCUP = parsearMontoCUP(mDesc[0]) || 0;
+      }
+      const numMen = monMen === 'USD' ? numMenBruto : Math.max(0, numMenBruto - descGestorCUP);
 
       const campoTotal = document.getElementById('m-total');
 
@@ -2467,14 +2477,18 @@
         }
       }
 
-      // Mensajería (distingue USD vs CUP; nunca en Recoger)
-      let mensCUP = 0, mensUSD = 0;
+      // Mensajería (distingue USD vs CUP; nunca en Recoger) menos Descontar al gestor
+      let mensCUP = 0, mensUSD = 0, descGestorCUP = 0;
+      if (!esRecoger && datos.descGestor && !/^(?:no|ningun[oa]?|nada|0|-)$/i.test(String(datos.descGestor).trim())) {
+        const mDesc = String(datos.descGestor).match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
+        if (mDesc) descGestorCUP = parsearMontoCUP(mDesc[0]) || 0;
+      }
       if (!esRecoger && datos.precioMen && !/^(?:no|ningun|0)$/i.test(String(datos.precioMen).trim())) {
         const menStr = String(datos.precioMen);
         const mMens = menStr.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
         if (mMens) {
           if (/\busd\b/i.test(menStr) && !/\bcup\b/i.test(menStr)) mensUSD = parseFloat(mMens[0].replace(',', '.')) || 0;
-          else mensCUP = parsearMontoCUP(mMens[0]);
+          else mensCUP = Math.max(0, (parsearMontoCUP(mMens[0]) || 0) - descGestorCUP);
         }
       }
 
