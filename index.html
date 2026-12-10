@@ -660,6 +660,9 @@
           <button type="button" class="btn-ver-tarifas" onclick="abrirModalVerTarifas()" title="Ver Tarifas y Notas guardadas">
             💬 Tarifas
           </button>
+          <button type="button" class="btn-ver-tarifas" onclick="abrirModalHistorial()" title="Ver Historial local offline">
+            📜 Historial
+          </button>
         </div>
         <div style="font-size:0.8rem; color:#999;" id="lbl-gestor-tel">Toca para autocompletar</div>
       </div>
@@ -1011,6 +1014,15 @@
           ⚡ Desglosar en la Planilla
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal Historial Local Offline -->
+  <div id="modal-historial" class="modal-overlay">
+    <div class="modal-box" style="max-width: 440px; max-height: 88vh; display: flex; flex-direction: column;">
+      <button class="modal-close" onclick="cerrarModalHistorial()">×</button>
+      <h3>📜 Historial de Vales (Offline)</h3>
+      <div id="historial-lista" style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:10px; margin-top:10px;"></div>
     </div>
   </div>
 
@@ -2622,29 +2634,82 @@
       return null;
     };
 
-    // Indicador en vivo 100% offline de municipio y barrio debajo de Dirección del cliente (#m-dir)
+    // Tarifas de referencia por municipio de La Habana (solo sugerencia con 1 toque, nunca sobrescribe sola)
+    const TARIFAS_REF_HABANA = {
+      'Arroyo Naranjo': 1500, 'Diez de Octubre': 1500, 'Boyeros': 2000, 'Cerro': 1800,
+      'San Miguel del Padrón': 1800, 'Cotorro': 2500, 'Guanabacoa': 2200, 'Regla': 2200,
+      'La Habana Vieja': 2000, 'Centro Habana': 2000, 'Plaza de la Revolución': 2000,
+      'Marianao': 2200, 'Playa': 2500, 'La Lisa': 2500, 'La Habana del Este': 3000
+    };
+
+    // Indicador en vivo 100% offline de municipio, barrio, mapa y tarifa sugerida debajo de #m-dir
     document.addEventListener('DOMContentLoaded', () => {
       const dirInput = document.getElementById('m-dir');
       if (!dirInput) return;
       const badge = document.createElement('div');
       badge.id = 'm-dir-geo-badge';
-      badge.style.cssText = 'font-size:0.78rem; color:#25D366; margin-top:4px; min-height:16px;';
+      badge.style.cssText = 'font-size:0.78rem; color:#25D366; margin-top:5px; min-height:18px; display:flex; flex-wrap:wrap; align-items:center; gap:6px;';
       dirInput.insertAdjacentElement('afterend', badge);
-      const actualizarGeoBadge = () => {
+      window.actualizarGeoBadgeDireccion = () => {
         const val = dirInput.value.trim();
-        if (val.length < 3) { badge.textContent = ''; return; }
+        if (val.length < 3) { badge.innerHTML = ''; return; }
         const geo = detectarMunicipioPorDireccion(val);
         if (geo) {
-          badge.style.color = '#25D366';
-          badge.textContent = `📍 ${geo.municipio}${geo.lugar && geo.lugar !== geo.municipio ? ' · ' + geo.lugar : ''}${geo.confianza ? ' (' + geo.confianza + '%)' : ''}`;
+          const tarifa = TARIFAS_REF_HABANA[geo.municipio] || 0;
+          const mapLink = geo.googleMapsUrl ? `<a href="${geo.googleMapsUrl}" target="_blank" rel="noopener" style="color:#60a5fa; text-decoration:underline; font-size:0.74rem;">🗺️ Mapa</a>` : '';
+          const tarifaBtn = tarifa > 0 ? `<button type="button" onclick="aplicarTarifaSugerida(${tarifa})" style="background:#1f2937; border:1px solid #d4af37; color:#d4af37; border-radius:6px; padding:2px 7px; font-size:0.72rem; cursor:pointer;">💰 Sugerido: ${tarifa} CUP (Aplicar)</button>` : '';
+          badge.innerHTML = `<span style="color:#25D366;">📍 ${geo.municipio}${geo.lugar && geo.lugar !== geo.municipio ? ' · ' + geo.lugar : ''}</span> ${mapLink} ${tarifaBtn}`;
         } else {
-          badge.style.color = '#ffaa00';
-          badge.textContent = '📍 Municipio no identificado aún (agrega reparto o municipio)';
+          badge.innerHTML = '<span style="color:#ffaa00;">📍 Municipio no identificado aún (agrega reparto o municipio)</span>';
         }
       };
-      dirInput.addEventListener('input', actualizarGeoBadge);
-      dirInput.addEventListener('change', actualizarGeoBadge);
+      dirInput.addEventListener('input', window.actualizarGeoBadgeDireccion);
+      dirInput.addEventListener('change', window.actualizarGeoBadgeDireccion);
     });
+
+    function aplicarTarifaSugerida(monto) {
+      const el = document.getElementById('m-precio-mensajeria');
+      const mon = document.getElementById('m-moneda-mensajeria');
+      if (el) el.value = String(monto);
+      if (mon) mon.value = 'CUP';
+      recalcularTotalMensajeria();
+      mostrarToast(`✅ Mensajería aplicada: ${monto} CUP`);
+    }
+
+    function abrirModalHistorial() {
+      const cont = document.getElementById('historial-lista');
+      const hist = JSON.parse(localStorage.getItem('vales_historial_local') || '[]');
+      if (!hist.length) {
+        cont.innerHTML = '<p style="color:#aaa; text-align:center; font-size:0.85rem;">Aún no tienes vales guardados en el historial.</p>';
+      } else {
+        cont.innerHTML = hist.map((h, i) => `
+          <div style="background:#121212; border:1px solid #333; border-radius:10px; padding:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:0.78rem; color:#d4af37;">
+              <span>📅 ${h.fecha} · 📞 ${h.tel || 'Sin tel'}</span>
+              <button type="button" onclick="copiarValeHistorial(${i})" style="background:#25D366; color:#000; border:none; border-radius:6px; padding:3px 8px; font-weight:bold; cursor:pointer;">📋 Copiar</button>
+            </div>
+            <div style="font-size:0.8rem; color:#ddd; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">📦 ${h.pedido || 'Vale'}</div>
+          </div>
+        `).join('');
+      }
+      document.getElementById('modal-historial').style.display = 'flex';
+    }
+
+    function cerrarModalHistorial() {
+      document.getElementById('modal-historial').style.display = 'none';
+    }
+
+    async function copiarValeHistorial(idx) {
+      const hist = JSON.parse(localStorage.getItem('vales_historial_local') || '[]');
+      if (hist[idx] && hist[idx].texto) {
+        try {
+          await navigator.clipboard.writeText(hist[idx].texto);
+          mostrarToast('📋 Vale del historial copiado.');
+        } catch (e) {
+          mostrarToast('No se pudo copiar.');
+        }
+      }
+    }
 
     // Notificación profesional con SweetAlert2 (fallback al toast nativo si no ha cargado)
     function alertaElegante(titulo, texto, icono = 'info') {
@@ -3155,7 +3220,10 @@
       }
 
       if (tipoVale === 'mensajeria') {
-        if (valDirCliente) document.getElementById('m-dir').value = valDirCliente;
+        if (valDirCliente) {
+          document.getElementById('m-dir').value = valDirCliente;
+          if (typeof window.actualizarGeoBadgeDireccion === 'function') window.actualizarGeoBadgeDireccion();
+        }
         
         // Asignar primero el dinero a devolver para que el cálculo del total lo incluya
         document.getElementById('m-devolver').value = valDevolver;
