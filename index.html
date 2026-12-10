@@ -3360,8 +3360,11 @@
         }
       });
 
-      // Recalcular suma total de productos
+      // Recalcular totales, pero conservar exactamente el texto original de Precio del artículo del vale
       recalcularPreciosYTotales(pref);
+      if (valPrecioArt) {
+        document.getElementById(`${pref}-precio`).value = valPrecioArt;
+      }
       if (listaPreciosExtraidos.length > 1) {
         log.push(`Precios individuales asignados y sumados automáticamente (${listaPreciosExtraidos.join(' + ')} USD)`);
       }
