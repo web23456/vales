@@ -1,10 +1,11 @@
 // Versión de caché dinámica: cada vez que actualices el código, cambia este número
-const CACHE_VERSION = 'v4.8.0';
+const CACHE_VERSION = 'v5.0.0';
 const CACHE_NAME = `vales-primera-mano-${CACHE_VERSION}`;
 
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
+  './direcciones-habana.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png'
