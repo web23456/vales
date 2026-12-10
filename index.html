@@ -2324,13 +2324,14 @@
       { municipio: "Marianao", lugares: ["marianao", "pogolotti", "los quemados", "santa felicia", "zamora", "cocolo", "cujae"] },
       { municipio: "La Lisa", lugares: ["la lisa", "lisa", "san agustin", "arroyo arenas", "punta brava", "el cano", "versalles", "alturas de la lisa", "bello 26"] },
       { municipio: "Boyeros", lugares: ["boyeros", "santiago de las vegas", "fontanar", "abel santamaria", "altahabana", "capdevila", "rancho boyeros", "mulgoba", "wajay", "calabazar", "mazorra"] },
-      { municipio: "Arroyo Naranjo", lugares: ["arroyo naranjo", "mantilla", "parraga", "vibora park", "calvario", "guinea", "electrico", "managua", "los pinos", "poey", "capri", "la palma"] },
+      { municipio: "Arroyo Naranjo", lugares: ["arroyo naranjo", "mantilla", "parraga", "vibora park", "calvario", "guinea", "electrico", "managua", "los pinos", "poey", "capri", "la palma", "las guasimas", "guasimas"] },
       { municipio: "Cotorro", lugares: ["cotorro", "santa maria del rosario", "cuatro caminos", "alberro", "loma de tierra", "magdalena", "san pedro"] }
     ];
 
     function detectarMunicipioPorDireccion(direccion) {
       if (!direccion || String(direccion).trim().length < 3) return null;
-      const norm = normalizarCadenaVale(direccion);
+      const separada = String(direccion).replace(/(\d)([a-zA-ZÁÉÍÓÚÑáéíóúñ])/g, '$1 $2');
+      const norm = normalizarCadenaVale(separada);
       for (const m of GEO_HABANA_MUNICIPIOS) {
         for (const lug of m.lugares) {
           const rx = new RegExp('(?:^|\\s)' + lug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|\\s)', 'i');
@@ -2867,12 +2868,13 @@
       let f = fechaStr.trim();
       const anioActual = String(new Date().getFullYear());
 
-      // 1. Formato con mes en texto o abreviado (ej: "1/Dic/26", "29 nov 26", "30 de nov, 2026", "18 se noviembre")
+      // 1. Formato con mes en texto o abreviado (incluye "1ro de noviembre", "1/Dic/26", "29 nov 26", "18 se noviembre")
       const mesesMap = {
         ene: '01', feb: '02', mar: '03', abr: '04', may: '05', jun: '06',
         jul: '07', ago: '08', sep: '09', set: '09', oct: '10', nov: '11', dic: '12'
       };
-      const mNamed = f.toLowerCase().match(/(\d{1,2})\s*(?:[\/\.\-\s]+(?:de|se)?\s*)?(enero|ene|febrero|feb|marzo|mar|abril|abr|mayo|may|junio|jun|julio|jul|agosto|ago|septiembre|sep|setiembre|set|octubre|oct|noviembre|nov|diciembre|dic)(?:[\/\.\-,\s]+(?:del?\s*)?(\d{2,4}))?/i);
+      const fSinOrd = f.toLowerCase().replace(/\b(\d{1,2})(?:ro|do|to|mo)\b/gi, '$1');
+      const mNamed = fSinOrd.match(/(\d{1,2})\s*(?:[\/\.\-\s]+(?:de|se)?\s*)?(enero|ene|febrero|feb|marzo|mar|abril|abr|mayo|may|junio|jun|julio|jul|agosto|ago|septiembre|sep|setiembre|set|octubre|oct|noviembre|nov|diciembre|dic)(?:[\/\.\-,\s]+(?:del?\s*)?(\d{2,4}))?/i);
       if (mNamed) {
         const dia = mNamed[1].padStart(2, '0');
         const mes = mesesMap[mNamed[2].slice(0, 3)] || '01';
@@ -2880,8 +2882,8 @@
         return `${anio}-${mes}-${dia}`;
       }
 
-      // 2. Formato numérico DD/MM, DD.MM.YY, DD / MM / YYYY (incluso si trae notas después como "1/12...OJOOO")
-      const mNum = f.match(/(\d{1,2})\s*[\/\.\-]\s*(\d{1,2})(?:\s*[\/\.\-]\s*(\d{2,4}))?/);
+      // 2. Formato numérico DD/MM, DD.MM.YY, DD%MM (incluso si trae notas después como "1/12...OJOOO")
+      const mNum = f.match(/(\d{1,2})\s*[\/\.\-%]\s*(\d{1,2})(?:\s*[\/\.\-%]\s*(\d{2,4}))?/);
       if (mNum) {
         let dia = mNum[1].padStart(2, '0');
         let mes = mNum[2].padStart(2, '0');
