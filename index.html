@@ -1361,38 +1361,49 @@
         }
       });
 
-      // Si no hay precios en los items individuales, intentar leer el campo de precio general
+      // Si no hay precios en los items individuales, intentar leer el campo de precio general (sin mezclar paréntesis)
       if (sumaArtUSD === 0) {
-        const precioArtStr = document.getElementById('m-precio').value;
-        const numArt = parseFloat(precioArtStr.replace(/[^\d.]/g, ''));
-        if (!isNaN(numArt)) sumaArtUSD = numArt;
+        const precioArtStr = (document.getElementById('m-precio').value || '').replace(/\([^)]*\)/g, ' ');
+        const mNum = precioArtStr.match(/\d+(?:[.,]\d+)?/);
+        if (mNum) {
+          const numArt = parseFloat(mNum[0].replace(',', '.'));
+          if (!isNaN(numArt)) sumaArtUSD = numArt;
+        }
       }
 
       const pSel = document.getElementById('m-pago').value;
       const esMN = pSel.toLowerCase().includes('nacional');
-      const tasaToque = parseFloat(document.getElementById('m-toque').value) || 0;
+      const tasaToque = parsearMontoCUP(document.getElementById('m-toque').value) || 0;
 
-      // Dinero a devolver (ej: "5 usd", "5", "10", "no")
+      // Dinero a devolver (corregido: ya NO ignora montos con cero como "10", "20usd", "50", "2000 cup")
       const devolverStr = document.getElementById('m-devolver').value.trim();
       let devolverUSD = 0;
-      if (devolverStr && !/no|ningun|0/i.test(devolverStr)) {
-        let mDev = devolverStr.match(/\d+(?:[.,]\d+)?/);
+      let devolverEsCUP = /\b(cup|mn|pesos?)\b/i.test(devolverStr);
+      let devolverCUPDirecto = 0;
+      if (devolverStr && !/^(?:no|ningun[oa]?|nada|0|0\s*(?:usd|cup|mn)|-)$/i.test(devolverStr)) {
+        let mDev = devolverStr.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
         if (mDev) {
-          devolverUSD = parseFloat(mDev[0].replace(',', '.')) || 0;
+          if (devolverEsCUP) {
+            devolverCUPDirecto = parsearMontoCUP(mDev[0]);
+          } else {
+            devolverUSD = parseFloat(mDev[0].replace(',', '.')) || 0;
+          }
         }
       }
 
-      // Mensajería
+      // Mensajería (usa parsearMontoCUP de Gestores Bot para CUP para no cortar "2.500" -> "2.5")
       const precioMenStr = document.getElementById('m-precio-mensajeria').value.trim();
       const monMen = document.getElementById('m-moneda-mensajeria').value;
-      const numMen = parseFloat(precioMenStr.replace(/[^\d.]/g, '')) || 0;
+      const numMen = monMen === 'USD'
+        ? (parseFloat(precioMenStr.replace(',', '.').replace(/[^\d.]/g, '')) || 0)
+        : (parsearMontoCUP(precioMenStr) || 0);
 
       const campoTotal = document.getElementById('m-total');
 
       if (esMN && tasaToque > 0) {
-        // Modo Moneda Nacional con tasa del Toque
+        // Modo Moneda Nacional con tasa del Toque (algoritmo exacto de Gestores Bot)
         let artCUP = Math.round(sumaArtUSD * tasaToque);
-        let devCUP = Math.round(devolverUSD * tasaToque);
+        let devCUP = devolverEsCUP ? devolverCUPDirecto : Math.round(devolverUSD * tasaToque);
         let totalCUP = artCUP + devCUP;
         
         let detalleCUP = "";
