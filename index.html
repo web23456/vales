@@ -1673,37 +1673,33 @@
         return;
       }
 
-      const e = currentEmoji; // Emoji seleccionado al azar
+      const e = '🪀'; // Yoyo oficial para Mensajería
       const nota = document.getElementById('m-nota').value.trim();
 
-      let mensaje = "📝𝐅𝐚𝐜𝐭𝐮𝐫𝐚 𝐚 𝐥𝐥𝐞𝐧𝐚𝐫 𝐩𝐨𝐫 𝐥𝐨𝐬 𝐠𝐞𝐬𝐭𝐨𝐫𝐞𝐬(𝑴𝒆𝒏𝒔𝒂𝒋𝒆𝒓í𝒂)\n\n";
+      let mensaje = "🪀 _Factura a llenar por los gestores (Mensajería)_\n\n";
 
       // Si hay nota importante opcional, se agrega al inicio
       if (nota) {
-        mensaje += "⁉️⁉️Importante: " + nota + " ⁉️⁉️\n\n";
+        mensaje += "⁉️⁉️ _Importante:_ " + nota + " ⁉️⁉️\n\n";
       }
 
-      mensaje += `${e} 𝐅𝐞𝐜𝐡𝐚: ` + document.getElementById("m-fecha").value + "\n";
-      mensaje += `${e} 𝐍𝐨𝐦𝐛𝐫𝐞 𝐝𝐞𝐥 𝐂𝐥𝐢𝐞𝐧𝐭𝐞: ` + document.getElementById("m-nombre").value.trim() + "\n";
+      mensaje += `${e} _Fecha:_ ` + document.getElementById("m-fecha").value + "\n";
+      mensaje += `${e} _Nombre del Cliente:_ ` + document.getElementById("m-nombre").value.trim() + "\n";
       const ciVal = document.getElementById("m-ci").value.trim();
       if (ciVal) {
-        mensaje += `${e} CI: ` + ciVal + "\n";
+        mensaje += `${e} _CI:_ ` + ciVal + "\n";
       }
-      mensaje += `${e} 𝐓𝐞𝐥é𝐟𝐨𝐧𝐨 𝐝𝐞𝐥 𝐂𝐥𝐢𝐞𝐧𝐭𝐞: ` + document.getElementById("m-tel").value.trim() + "\n";
-      mensaje += `${e} 𝐃𝐢𝐫𝐞𝐜𝐜𝐢ó𝐧 𝐝𝐞𝐥 𝐜𝐥𝐢𝐞𝐧𝐭𝐞: ` + document.getElementById("m-dir").value.trim() + "\n";
+      mensaje += `${e} _Teléfono del Cliente:_ ` + document.getElementById("m-tel").value.trim() + "\n";
+      mensaje += `${e} _Dirección del cliente:_ ` + document.getElementById("m-dir").value.trim() + "\n";
       
-      // Formato agrupado: "1 Ventilador de pared, 2 cocina infrarroja, 1 ventilador de pedestal"
-      // y "Cantidad: 1, 2, 1"
       let arrPedidosTexto = [];
       let arrCantidadesTexto = [];
 
       pedidoItems.forEach(item => {
         let p = item.querySelector('.dyn-pedido').value.trim();
         let c = item.querySelector('.dyn-cant').value.trim();
-        // Quitar comas sobrantes al final de cada nombre de producto
         p = p.replace(/,+$/, '').trim();
         
-        // Si el usuario ya le había puesto el número al inicio (ej: "1 Ventilador..."), no duplicar
         if (/^\d+\s+/i.test(p)) {
           arrPedidosTexto.push(p);
         } else {
@@ -1712,18 +1708,20 @@
         arrCantidadesTexto.push(c);
       });
 
-      mensaje += `${e} 𝐏𝐞𝐝𝐢𝐝𝐨: ` + arrPedidosTexto.join(', ') + "\n";
-      mensaje += `${e} 𝐂𝐚𝐧𝐭𝐢𝐝𝐚𝐝: ` + arrCantidadesTexto.join(', ') + "\n";
+      const pedidosStr = arrPedidosTexto.join(', ');
+      mensaje += `${e} _Pedido:_ ` + pedidosStr + "\n";
+      mensaje += `${e} _Cantidad:_ ` + arrCantidadesTexto.join(', ') + "\n";
 
-      mensaje += `${e} 𝐏𝐫𝐞𝐜𝐢𝐨 𝐝𝐞𝐥 𝐚𝐫𝐭í𝐜𝐮𝐥𝐨: ` + document.getElementById("m-precio").value.trim() + "\n";
-      mensaje += `${e} 𝐌é𝐭𝐨𝐝𝐨 𝐝𝐞 𝐩𝐚𝐠𝐨: ` + document.getElementById("m-pago").value + "\n";
-      mensaje += `${e} 𝐏𝐫𝐞𝐜𝐢𝐨 𝐝𝐞 𝐥𝐚 𝐦𝐞𝐧𝐬𝐚𝐣𝐞𝐫í𝐚: ` + document.getElementById("m-precio-mensajeria").value.trim() + " " + document.getElementById("m-moneda-mensajeria").value + "\n";
-      mensaje += `${e} 𝐓𝐨𝐭𝐚𝐥 𝐚 𝐑𝐞𝐜𝐨𝐣𝐞𝐫: ` + document.getElementById("m-total").value.trim() + "\n";
-      mensaje += `${e} 𝐃𝐢𝐧𝐞𝐫𝐨 𝐚 𝐝𝐞𝐯𝐨𝐥𝐯𝐞𝐫: ` + document.getElementById("m-devolver").value.trim() + "\n";
-      mensaje += `${e} 𝐍𝐨𝐦𝐛𝐫𝐞 𝐝𝐞𝐥 𝐠𝐞𝐬𝐭𝐨𝐫: ` + document.getElementById("m-gestor").value.trim() + "\n";
-      mensaje += `${e} #De teléfono del Gestor: ` + document.getElementById("m-tel-gestor").value.trim() + "\n";
-      mensaje += `${e} 𝐃𝐞𝐬𝐜𝐨𝐧𝐭𝐚𝐫 𝐚𝐥 𝐠𝐞𝐬𝐭𝐨𝐫: ` + document.getElementById("m-desc-gestor").value.trim() + "\n";
+      mensaje += `${e} _Precio del artículo:_ ` + document.getElementById("m-precio").value.trim() + "\n";
+      mensaje += `${e} _Método de pago:_ ` + document.getElementById("m-pago").value + "\n";
+      mensaje += `${e} _Precio de la mensajería:_ ` + document.getElementById("m-precio-mensajeria").value.trim() + " " + document.getElementById("m-moneda-mensajeria").value + "\n";
+      mensaje += `${e} _Total a Recoger:_ ` + document.getElementById("m-total").value.trim() + "\n";
+      mensaje += `${e} _Dinero a devolver:_ ` + document.getElementById("m-devolver").value.trim() + "\n";
+      mensaje += `${e} _Nombre del gestor:_ ` + document.getElementById("m-gestor").value.trim() + "\n";
+      mensaje += `${e} _Teléfono del Gestor:_ ` + document.getElementById("m-tel-gestor").value.trim() + "\n";
+      mensaje += `${e} _Descontar al gestor:_ ` + document.getElementById("m-desc-gestor").value.trim() + "\n";
 
+      guardarValeEnHistorial(mensaje, document.getElementById("m-tel").value.trim(), pedidosStr);
       redirigirYCopiar(mensaje);
     }
 
@@ -1752,32 +1750,28 @@
         return;
       }
 
-      const e = currentEmoji; // Emoji seleccionado al azar
+      const e = '🏠'; // Casa oficial para Recoger en el Local
       const nota = document.getElementById('r-nota').value.trim();
 
-      let mensaje = "📝𝐅𝐚𝐜𝐭𝐮𝐫𝐚 𝐚 𝐥𝐥𝐞𝐧𝐚𝐫 𝐩𝐨𝐫 𝐥𝐨𝐬 𝐠𝐞𝐬𝐭𝐨𝐫𝐞𝐬 (RECOGER EN EL LOCAL)\n\n";
+      let mensaje = "🏠 _Factura a llenar por los gestores (Recoger en el local)_\n\n";
 
       // Si hay nota importante opcional, se agrega al inicio
       if (nota) {
-        mensaje += "⁉️⁉️Importante: " + nota + " ⁉️⁉️\n\n";
+        mensaje += "⁉️⁉️ _Importante:_ " + nota + " ⁉️⁉️\n\n";
       }
 
-      mensaje += `${e} 𝐅𝐞𝐜𝐡𝐚: ` + document.getElementById("r-fecha").value + "\n";
-      mensaje += `${e} Nombre del Cliente: ` + document.getElementById("r-nombre").value.trim() + "\n";
-      mensaje += `${e} #De teléfono del Cliente: ` + document.getElementById("r-tel").value.trim() + "\n";
+      mensaje += `${e} _Fecha:_ ` + document.getElementById("r-fecha").value + "\n";
+      mensaje += `${e} _Nombre del Cliente:_ ` + document.getElementById("r-nombre").value.trim() + "\n";
+      mensaje += `${e} _Teléfono del Cliente:_ ` + document.getElementById("r-tel").value.trim() + "\n";
       
-      // Formato agrupado: "1 Ventilador de pared, 2 cocina infrarroja, 1 ventilador de pedestal"
-      // y "Cantidad: 1, 2, 1"
       let arrPedidosTexto = [];
       let arrCantidadesTexto = [];
 
       pedidoItems.forEach(item => {
         let p = item.querySelector('.dyn-pedido').value.trim();
         let c = item.querySelector('.dyn-cant').value.trim();
-        // Quitar comas sobrantes al final de cada nombre de producto
         p = p.replace(/,+$/, '').trim();
         
-        // Si el usuario ya le había puesto el número al inicio (ej: "1 Ventilador..."), no duplicar
         if (/^\d+\s+/i.test(p)) {
           arrPedidosTexto.push(p);
         } else {
@@ -1786,16 +1780,18 @@
         arrCantidadesTexto.push(c);
       });
 
-      mensaje += `${e} 𝐏𝐞𝐝𝐢𝐝𝐨: ` + arrPedidosTexto.join(', ') + "\n";
-      mensaje += `${e} 𝐂𝐚𝐧𝐭𝐢𝐝𝐚𝐝: ` + arrCantidadesTexto.join(', ') + "\n";
+      const pedidosStr = arrPedidosTexto.join(', ');
+      mensaje += `${e} _Pedido:_ ` + pedidosStr + "\n";
+      mensaje += `${e} _Cantidad:_ ` + arrCantidadesTexto.join(', ') + "\n";
 
-      mensaje += `${e} 𝐏𝐫𝐞𝐜𝐢𝐨 𝐝𝐞𝐥 𝐚𝐫𝐭í𝐜𝐮𝐥𝐨: ` + document.getElementById("r-precio").value.trim() + "\n";
-      mensaje += `${e} 𝐌é𝐭𝐨𝐝𝐨 𝐝𝐞 𝐩𝐚𝐠𝐨: ` + document.getElementById("r-pago").value + "\n";
-      mensaje += `${e} 𝐓𝐨𝐭𝐚𝐥 𝐚 𝐑𝐞𝐜𝐨𝐣𝐞𝐫: ` + document.getElementById("r-total").value.trim() + "\n";
-      mensaje += `${e} 𝐍𝐨𝐦𝐛𝐫𝐞 𝐝𝐞𝐥 𝐠𝐞𝐬𝐭𝐨𝐫: ` + document.getElementById("r-gestor").value.trim() + "\n";
-      mensaje += `${e} # De teléfono del Gestor: ` + document.getElementById("r-tel-gestor").value.trim() + "\n";
-      mensaje += `\nDirección del local: ` + document.getElementById("r-direccion").value.trim() + "\n";
+      mensaje += `${e} _Precio del artículo:_ ` + document.getElementById("r-precio").value.trim() + "\n";
+      mensaje += `${e} _Método de pago:_ ` + document.getElementById("r-pago").value + "\n";
+      mensaje += `${e} _Total a Recoger:_ ` + document.getElementById("r-total").value.trim() + "\n";
+      mensaje += `${e} _Nombre del gestor:_ ` + document.getElementById("r-gestor").value.trim() + "\n";
+      mensaje += `${e} _Teléfono del Gestor:_ ` + document.getElementById("r-tel-gestor").value.trim() + "\n";
+      mensaje += `${e} _Dirección del local:_ ` + document.getElementById("r-direccion").value.trim() + "\n";
 
+      guardarValeEnHistorial(mensaje, document.getElementById("r-tel").value.trim(), pedidosStr);
       redirigirYCopiar(mensaje);
     }
 
