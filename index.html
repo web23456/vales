@@ -1288,9 +1288,10 @@
       itemDiv.innerHTML = `
         ${removeBtn}
         <div style="display:flex; flex-direction:column; gap:8px;">
-          <div>
+          <div style="position:relative;">
             <label style="font-size:0.85rem;"><span class="icon-placeholder dynamic-emoji">${currentEmoji}</span> Pedido:</label>
-            <input type="text" class="dyn-pedido" list="catalogo-productos" onchange="precargarProductoInteligente(this, '${prefix}')" placeholder="Nombre del producto (escribe o elige)" required style="padding:10px; font-size:0.95rem;">
+            <input type="text" class="dyn-pedido" autocomplete="off" onfocus="mostrarSugerenciasProducto(this, '${prefix}')" oninput="mostrarSugerenciasProducto(this, '${prefix}')" onblur="setTimeout(()=>ocultarSugerenciasProducto(this), 220)" onchange="precargarProductoInteligente(this, '${prefix}')" placeholder="Nombre del producto (escribe o elige)" required style="padding:10px; font-size:0.95rem;">
+            <div class="dyn-sugerencias" style="display:none; position:absolute; left:0; right:0; top:100%; z-index:200; background:#141414; border:1px solid #d4af37; border-radius:8px; box-shadow:0 8px 20px rgba(0,0,0,0.85); max-height:190px; overflow-y:auto; margin-top:2px;"></div>
           </div>
           <div style="display:flex; gap:10px;">
             <div style="flex:1;">
@@ -1547,7 +1548,7 @@
     // Memoria Multicapa real: IndexedDB + localStorage (protege los datos ante actualizaciones)
     const IDB_NAME = 'vales_pm_db';
     const IDB_STORE = 'user_data';
-    const USER_DATA_KEYS = ['gestor_nombre', 'gestor_ci', 'gestor_tel', 'gestor_notas_tarifas'];
+    const USER_DATA_KEYS = ['gestor_nombre', 'gestor_ci', 'gestor_tel', 'gestor_notas_tarifas', 'vales_productos_aprendidos', 'vales_historial_local'];
 
     function abrirIDB() {
       return new Promise((resolve, reject) => {
@@ -1765,7 +1766,9 @@
       pedidoItems.forEach(item => {
         let p = item.querySelector('.dyn-pedido').value.trim();
         let c = item.querySelector('.dyn-cant').value.trim();
+        let pu = item.querySelector('.dyn-precio-unit').value.trim();
         p = p.replace(/,+$/, '').trim();
+        aprenderProductoEnMemoria(p, pu);
         
         if (/^\d+\s+/i.test(p)) {
           arrPedidosTexto.push(p);
@@ -1859,7 +1862,9 @@
       pedidoItems.forEach(item => {
         let p = item.querySelector('.dyn-pedido').value.trim();
         let c = item.querySelector('.dyn-cant').value.trim();
+        let pu = item.querySelector('.dyn-precio-unit').value.trim();
         p = p.replace(/,+$/, '').trim();
+        aprenderProductoEnMemoria(p, pu);
         
         if (/^\d+\s+/i.test(p)) {
           arrPedidosTexto.push(p);
@@ -1995,6 +2000,108 @@
       { nombre: "Dispensador de agua", precio: 60 },
       { nombre: "Televisor", precio: 180 }
     ];
+
+    // =========================================================================
+    // MEMORIA MULTICAPA DE PRODUCTOS APRENDIDOS + SUGERENCIAS INTELIGENTES (MIN 3)
+    // =========================================================================
+    function obtenerProductosAprendidosUsuario() {
+      try {
+        const arr = JSON.parse(localStorage.getItem('vales_productos_aprendidos') || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function aprenderProductoEnMemoria(nombre, precioUSD) {
+      const nom = String(nombre || '').replace(/^\d+\s+/, '').trim();
+      if (nom.length < 3) return;
+      const pNum = parseFloat(precioUSD) || 0;
+      const lista = obtenerProductosAprendidosUsuario();
+      const norm = normalizarCadenaVale(nom);
+      const existente = lista.find(x => normalizarCadenaVale(x.nombre) === norm);
+      if (existente) {
+        existente.usos = (existente.usos || 1) + 1;
+        if (pNum > 0) existente.precio = pNum;
+        existente.ts = Date.now();
+      } else {
+        lista.unshift({ nombre: nom, precio: pNum, usos: 1, ts: Date.now() });
+      }
+      lista.sort((a, b) => (b.usos || 1) - (a.usos || 1));
+      const recortada = lista.slice(0, 120);
+      const jsonStr = JSON.stringify(recortada);
+      try { localStorage.setItem('vales_productos_aprendidos', jsonStr); } catch (e) {}
+      guardarEnIDB('vales_productos_aprendidos', jsonStr);
+    }
+
+    function obtenerCatalogoUnificado() {
+      const aprendidos = obtenerProductosAprendidosUsuario().map(p => ({ ...p, aprendido: true }));
+      const vistos = new Set(aprendidos.map(p => normalizarCadenaVale(p.nombre)));
+      const base = CATALOGO_PRODUCTOS_GESTORES
+        .filter(p => !vistos.has(normalizarCadenaVale(p.nombre)))
+        .map(p => ({ ...p, aprendido: false, usos: 0 }));
+      return [...aprendidos, ...base];
+    }
+
+    function buscarSugerenciasProductos(query) {
+      const catalogo = obtenerCatalogoUnificado();
+      const q = (query || '').trim();
+      if (!q) {
+        return catalogo.slice(0, 5);
+      }
+      const qNorm = normalizarCadenaVale(q);
+      let resultados = [];
+      if (typeof Fuse !== 'undefined') {
+        const fuse = new Fuse(catalogo, { keys: ['nombre'], threshold: 0.45, includeScore: true });
+        resultados = fuse.search(q).map(r => r.item);
+      } else {
+        resultados = catalogo.filter(p => normalizarCadenaVale(p.nombre).includes(qNorm));
+      }
+      // Garantizar al menos 3 sugerencias rellenando con los más usados del catálogo si hay menos de 3
+      const nombresRes = new Set(resultados.map(r => normalizarCadenaVale(r.nombre)));
+      for (const item of catalogo) {
+        if (resultados.length >= 5) break;
+        const k = normalizarCadenaVale(item.nombre);
+        if (!nombresRes.has(k) && (resultados.length < 3)) {
+          resultados.push(item);
+          nombresRes.add(k);
+        }
+      }
+      return resultados.slice(0, 5);
+    }
+
+    function mostrarSugerenciasProducto(inputEl, prefix) {
+      const box = inputEl.parentElement && inputEl.parentElement.querySelector('.dyn-sugerencias');
+      if (!box) return;
+      const sugs = buscarSugerenciasProductos(inputEl.value);
+      if (!sugs.length) { box.style.display = 'none'; return; }
+      box.innerHTML = sugs.map(s => {
+        const safeNom = s.nombre.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const badgePrecio = s.precio > 0 ? `<span style="color:#25D366; font-weight:bold;">$${s.precio} USD</span>` : '';
+        const star = s.aprendido ? '⭐ ' : '';
+        return `<div onmousedown="seleccionarSugerenciaProducto(this, '${safeNom}', ${s.precio || 0}, '${prefix}')" style="padding:9px 12px; border-bottom:1px solid #262626; cursor:pointer; display:flex; justify-content:space-between; align-items:center; font-size:0.84rem; color:#eee;">
+          <span>${star}${s.nombre}</span>${badgePrecio}
+        </div>`;
+      }).join('');
+      box.style.display = 'block';
+    }
+
+    function ocultarSugerenciasProducto(inputEl) {
+      const box = inputEl.parentElement && inputEl.parentElement.querySelector('.dyn-sugerencias');
+      if (box) box.style.display = 'none';
+    }
+
+    function seleccionarSugerenciaProducto(el, nombre, precio, prefix) {
+      const itemDiv = el.closest('.pedido-item');
+      if (!itemDiv) return;
+      const pedIn = itemDiv.querySelector('.dyn-pedido');
+      const preIn = itemDiv.querySelector('.dyn-precio-unit');
+      if (pedIn) pedIn.value = nombre;
+      if (preIn && precio > 0 && !preIn.value) preIn.value = precio;
+      const box = el.closest('.dyn-sugerencias');
+      if (box) box.style.display = 'none';
+      recalcularPreciosYTotales(prefix);
+    }
 
     function poblarDatalistProductos() {
       const dl = document.getElementById('catalogo-productos');
@@ -3245,10 +3352,11 @@
           } else {
             ultimo.querySelector('.dyn-cant').value = '1';
           }
-          // Asignar precio individual al producto si está disponible
+          // Asignar precio individual al producto si está disponible y aprenderlo en memoria multicapa
           if (listaPreciosExtraidos[idx]) {
             ultimo.querySelector('.dyn-precio-unit').value = listaPreciosExtraidos[idx];
           }
+          aprenderProductoEnMemoria(art, listaPreciosExtraidos[idx] || 0);
         }
       });
 
