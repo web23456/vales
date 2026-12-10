@@ -2041,13 +2041,17 @@
       return s;
     }
 
-    // Extractor universal de campos (acumula líneas de continuación, NUNCA corta números ni omite notas)
+    // Extractor universal de campos (separa etiquetas pegadas en una misma línea, acumula multilínea, NUNCA corta números)
     function extraerCamposValeUniversal(rawInput) {
-      const lineasLimpias = rawInput.split(/\r?\n/).map(limpiarLineaVale).filter(Boolean);
-      const textoCompleto = lineasLimpias.join('\n');
-      const esRecoger = /RECOGER\s+EN\s+EL\s+LOCAL/i.test(textoCompleto);
+      // Separar etiquetas que vengan pegadas en la misma línea (ej: "+53 5 1616388✨ Dirección del cliente:")
+      const preSeparado = String(rawInput || '')
+        .replace(/([^\n])([\p{Extended_Pictographic}]\s*(?:Fecha|Nombre|C\.?I\.?|#?(?:De\s+)?Tel[eé]fono|Direcci[oó]n|Pedido|Cantidad|Precio|M[eé]todo|Total|Dinero|Descontar))/gu, '$1\n$2');
 
-      const esEtiquetaConocida = (l) => /^(?:Fecha|Nombre\s+del\s+Cliente|Cliente|C\.?I\.?|#?(?:De\s+)?Tel[eé]fono|Tel\.?|Direcci[oó]n|Pedido|Producto|Art[ií]culo|Cantidad|Precio|M[eé]todo\s+de\s+pago|Pago|Mensajer[ií]a|Total|Dinero\s+a\s+devolver|Devolver|Nombre\s+del\s+gestor|Gestor|Descontar|Factura|Valor\s+del\s+d[oó]lar)/i.test(l);
+      const lineasLimpias = preSeparado.split(/\r?\n/).map(limpiarLineaVale).filter(Boolean);
+      const textoCompleto = lineasLimpias.join('\n');
+      const esRecoger = /RECOGER\s+EN\s+EL\s+LOCAL|\(\s*recogida\s*\)|recogida\s+en\s+(?:el\s+)?local/i.test(textoCompleto);
+
+      const esEtiquetaConocida = (l) => /^(?:Fecha|Nombre\s+del\s+Clien[te]*|Cliente|C\.?I\.?|#?\s*(?:De\s+)?Tel[eé]fono|Tel\.?|Direcci[oó]n|Pedido|Producto|Art[ií]culo|Cantidad|Precio|M[eé]todo\s+de\s+pago|Pago|Mensajer[ií]a|Total|Dinero\s+a\s+devolver|Devolver|Nombre\s+del\s+(?:gestor|comercial)|Gestor|Comercial|Descontar|Factura|Valor\s+del\s+d[oó]lar)/i.test(l);
       const lineasUsadas = new Set();
 
       const buscar = (patrones, permitirMultilinea = false) => {
@@ -2059,7 +2063,6 @@
               lineasUsadas.add(i);
               let partes = [];
               if (m[1].trim()) partes.push(m[1].trim());
-              // Si permite multilínea (dirección, pedido) o la primera línea vino vacía, acumular líneas siguientes que no sean etiquetas
               let j = i + 1;
               while (j < lineasLimpias.length && !esEtiquetaConocida(lineasLimpias[j])) {
                 if (!permitirMultilinea && partes.length > 0) break;
@@ -2080,10 +2083,10 @@
         lineasLimpias,
         textoCompleto,
         fecha: buscar([/^Fecha\s*:?\s*(.*)$/i]),
-        nombre: buscar([/^Nombre\s+del\s+Cliente\s*:?\s*(.*)$/i, /^Cliente\s*:?\s*(.*)$/i]),
+        nombre: buscar([/^Nombre\s+del\s+Clien[te]*\s*:?\s*(.*)$/i, /^Cliente\s*:?\s*(.*)$/i]),
         ci: buscar([/^C\.?I\.?\s*:\s*(.*)$/i]),
-        telCli: buscar([/^[#]?(?:De\s+)?Tel[eé]fono\s+del\s+Cliente\s*:?\s*(.*)$/i, /^Tel[eé]fono\s*:?\s*(.*)$/i, /^Tel\.?\s*:?\s*(.*)$/i]),
-        dirCli: buscar([/^Direcci[oó]n\s+del\s+cliente\s*:?\s*(.*)$/i, /^Direcci[oó]n\s*:?\s*(.*)$/i], true),
+        telCli: buscar([/^[#]?\s*(?:De\s+)?Tel[eé]fono\s+del\s+Clien[te]*\s*:?\s*(.*)$/i, /^Tel[eé]fono\s*:?\s*(.*)$/i, /^Tel\.?\s*:?\s*(.*)$/i]),
+        dirCli: buscar([/^Direcci[oó]n\s+del\s+clien[te]*\s*:?\s*(.*)$/i, /^Direcci[oó]n\s*:?\s*(.*)$/i], true),
         pedido: buscar([/^Pedido\s*:?\s*(.*)$/i, /^Producto\s*:?\s*(.*)$/i, /^Art[ií]culo\s*:?\s*(.*)$/i], true),
         cantidad: buscar([/^Cantidad\s*:?\s*(.*)$/i]),
         precioArt: buscar([/^Precio\s+del\s+art[ií]culo\s*:?\s*(.*)$/i, /^Precio\s*:?\s*(.*)$/i]),
@@ -2521,43 +2524,28 @@
     function normalizarFecha(fechaStr) {
       if (!fechaStr) return '';
       let f = fechaStr.trim();
-      
-      // Formato DD.MM.YY o DD.MM.YYYY
-      let mPuntos = f.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);
-      if (mPuntos) {
-        let dia = mPuntos[1].padStart(2, '0');
-        let mes = mPuntos[2].padStart(2, '0');
-        let anio = mPuntos[3].length === 2 ? '20' + mPuntos[3] : mPuntos[3];
-        return `${anio}-${mes}-${dia}`;
-      }
+      const anioActual = String(new Date().getFullYear());
 
-      // Formato DD/MM o DD/MM/YY o DD/MM/YYYY (tolerando espacios como "8 /12")
-      let mBarras = f.match(/^(\d{1,2})\s*[\/\.\-]\s*(\d{1,2})(?:\s*[\/\.\-]\s*(\d{2,4}))?$/);
-      if (mBarras) {
-        let dia = mBarras[1].padStart(2, '0');
-        let mes = mBarras[2].padStart(2, '0');
-        let anio = mBarras[3] ? (mBarras[3].length === 2 ? '20' + mBarras[3] : mBarras[3]) : String(new Date().getFullYear());
-        return `${anio}-${mes}-${dia}`;
-      }
-
-      // Formato texto: "16 octubre", "17 de octubre", "17 octubre 26"
-      const meses = {
-        'enero': '01', 'febrero': '02', 'marzo': '03', 'abril': '04',
-        'mayo': '05', 'junio': '06', 'julio': '07', 'agosto': '08',
-        'septiembre': '09', 'octubre': '10', 'noviembre': '11', 'diciembre': '12'
+      // 1. Formato con mes en texto o abreviado (ej: "1/Dic/26", "29 nov 26", "30 de nov, 2026", "18 se noviembre")
+      const mesesMap = {
+        ene: '01', feb: '02', mar: '03', abr: '04', may: '05', jun: '06',
+        jul: '07', ago: '08', sep: '09', set: '09', oct: '10', nov: '11', dic: '12'
       };
-      let fLower = f.toLowerCase();
-      for (let mesNom in meses) {
-        if (fLower.includes(mesNom)) {
-          let numDia = fLower.match(/\b(\d{1,2})\b/);
-          let dia = numDia ? numDia[1].padStart(2, '0') : '01';
-          let numAnio = fLower.match(/\b(20\d{2}|\d{2})\b/);
-          let anio = '2026';
-          if (numAnio && numAnio[1] !== numDia[1]) {
-            anio = numAnio[1].length === 2 ? '20' + numAnio[1] : numAnio[1];
-          }
-          return `${anio}-${meses[mesNom]}-${dia}`;
-        }
+      const mNamed = f.toLowerCase().match(/(\d{1,2})\s*(?:[\/\.\-\s]+(?:de|se)?\s*)?(enero|ene|febrero|feb|marzo|mar|abril|abr|mayo|may|junio|jun|julio|jul|agosto|ago|septiembre|sep|setiembre|set|octubre|oct|noviembre|nov|diciembre|dic)(?:[\/\.\-,\s]+(?:del?\s*)?(\d{2,4}))?/i);
+      if (mNamed) {
+        const dia = mNamed[1].padStart(2, '0');
+        const mes = mesesMap[mNamed[2].slice(0, 3)] || '01';
+        let anio = mNamed[3] ? (mNamed[3].length === 2 ? '20' + mNamed[3] : mNamed[3]) : anioActual;
+        return `${anio}-${mes}-${dia}`;
+      }
+
+      // 2. Formato numérico DD/MM, DD.MM.YY, DD / MM / YYYY (incluso si trae notas después como "1/12...OJOOO")
+      const mNum = f.match(/(\d{1,2})\s*[\/\.\-]\s*(\d{1,2})(?:\s*[\/\.\-]\s*(\d{2,4}))?/);
+      if (mNum) {
+        let dia = mNum[1].padStart(2, '0');
+        let mes = mNum[2].padStart(2, '0');
+        let anio = mNum[3] ? (mNum[3].length === 2 ? '20' + mNum[3] : mNum[3]) : anioActual;
+        return `${anio}-${mes}-${dia}`;
       }
 
       return f;
