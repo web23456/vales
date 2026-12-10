@@ -12,6 +12,12 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
 
+  <!-- Bibliotecas profesionales (cacheadas por sw.js para uso 100% offline) -->
+  <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" defer></script>
+
   <style>
     :root {
       --gold: #d4af37;
@@ -965,9 +971,12 @@
       </div>
 
       <div id="import-preview-box" style="display:none; background:#101810; border:1px solid #25D366; border-radius:10px; padding:12px; margin-bottom:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
           <h4 style="color:#25D366; font-size:0.88rem; margin:0; font-weight:bold;">📝 Vale Corregido (Ortografía y Diseño):</h4>
-          <button type="button" onclick="copiarValeCorregidoModal()" style="background:#25D366; color:#000; border:none; border-radius:6px; padding:5px 10px; font-size:0.78rem; font-weight:bold; cursor:pointer;">📋 Copiar</button>
+          <div style="display:flex; gap:6px;">
+            <button type="button" onclick="exportarImagenValeModal()" style="background:#d4af37; color:#000; border:none; border-radius:6px; padding:5px 10px; font-size:0.78rem; font-weight:bold; cursor:pointer;">📸 Imagen</button>
+            <button type="button" onclick="copiarValeCorregidoModal()" style="background:#25D366; color:#000; border:none; border-radius:6px; padding:5px 10px; font-size:0.78rem; font-weight:bold; cursor:pointer;">📋 Copiar</button>
+          </div>
         </div>
         <pre id="import-preview-text" style="white-space:pre-wrap; word-break:break-word; font-family:inherit; font-size:0.82rem; color:#eee; margin:0; max-height:200px; overflow-y:auto; background:#0b0b0b; padding:10px; border-radius:8px;"></pre>
       </div>
@@ -2311,6 +2320,134 @@
         previsualizarValeCorregido();
       }
     }
+
+    // =========================================================================
+    // MOTOR FUSE.JS + SWEETALERT2 + HTML2CANVAS + HISTORIAL Y ANTIDUPLICADOS
+    // =========================================================================
+    let _fuseProductos = null;
+    let _fuseGeoHabana = null;
+
+    function obtenerFuseProductos() {
+      if (_fuseProductos) return _fuseProductos;
+      if (typeof Fuse !== 'undefined') {
+        _fuseProductos = new Fuse(CATALOGO_PRODUCTOS_GESTORES, {
+          keys: ['nombre'],
+          threshold: 0.35,
+          includeScore: true
+        });
+      }
+      return _fuseProductos;
+    }
+
+    function obtenerFuseGeoHabana() {
+      if (_fuseGeoHabana) return _fuseGeoHabana;
+      if (typeof Fuse !== 'undefined') {
+        const flat = [];
+        GEO_HABANA_MUNICIPIOS.forEach(m => {
+          m.lugares.forEach(l => flat.push({ municipio: m.municipio, lugar: l }));
+        });
+        _fuseGeoHabana = new Fuse(flat, {
+          keys: ['lugar'],
+          threshold: 0.25,
+          includeScore: true
+        });
+      }
+      return _fuseGeoHabana;
+    }
+
+    // Mejora de corregirNombreProductoAprendido con Fuse.js (fallback a Levenshtein offline)
+    const _corregirProductoBase = corregirNombreProductoAprendido;
+    corregirNombreProductoAprendido = function(nombreOriginal) {
+      const fuse = obtenerFuseProductos();
+      if (fuse && nombreOriginal && nombreOriginal.trim().length >= 3) {
+        const res = fuse.search(nombreOriginal.trim());
+        if (res && res.length > 0 && res[0].score <= 0.32) {
+          return { nombre: res[0].item.nombre, precioSugerido: res[0].item.precio };
+        }
+      }
+      return _corregirProductoBase(nombreOriginal);
+    };
+
+    // Mejora de detectarMunicipioPorDireccion con Fuse.js por n-gramas
+    const _detectarMunBase = detectarMunicipioPorDireccion;
+    detectarMunicipioPorDireccion = function(direccion) {
+      const exacto = _detectarMunBase(direccion);
+      if (exacto) return exacto;
+      const fuse = obtenerFuseGeoHabana();
+      if (fuse && direccion && direccion.trim().length >= 4) {
+        const palabras = normalizarCadenaVale(direccion).split(' ').filter(w => w.length >= 4);
+        for (let i = 0; i < palabras.length; i++) {
+          const cand = i + 1 < palabras.length ? palabras[i] + ' ' + palabras[i + 1] : palabras[i];
+          const r = fuse.search(cand);
+          if (r && r.length > 0 && r[0].score <= 0.22) {
+            return { municipio: r[0].item.municipio, lugar: r[0].item.lugar };
+          }
+        }
+      }
+      return null;
+    };
+
+    // Notificación profesional con SweetAlert2 (fallback al toast nativo si no ha cargado)
+    function alertaElegante(titulo, texto, icono = 'info') {
+      if (typeof Swal !== 'undefined') {
+        Swal.fire({
+          title: titulo,
+          text: texto,
+          icon: icono,
+          background: '#151515',
+          color: '#ffffff',
+          confirmButtonColor: '#d4af37',
+          confirmButtonText: 'Entendido'
+        });
+      } else {
+        mostrarToast(`${titulo}: ${texto}`);
+      }
+    }
+
+    // Exportar imagen profesional del vale usando html2canvas
+    async function exportarImagenValeModal() {
+      const previewEl = document.getElementById('import-preview-text');
+      if (!previewEl || !previewEl.textContent.trim()) return;
+      if (typeof html2canvas === 'undefined') {
+        alertaElegante('Sin conexión', 'La librería de imágenes aún no se ha cacheado. Conéctate una vez para habilitarla offline.', 'warning');
+        return;
+      }
+      try {
+        mostrarToast('📸 Generando imagen del vale...');
+        const canvas = await html2canvas(previewEl, { backgroundColor: '#0d0d0d', scale: 2 });
+        const link = document.createElement('a');
+        link.download = `vale-primera-mano-${Date.now()}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        mostrarToast('✅ Imagen del vale descargada.');
+      } catch (e) {
+        mostrarToast('No se pudo generar la imagen.');
+      }
+    }
+
+    // Historial local + detección de duplicados (100% offline en localStorage + IndexedDB)
+    function guardarValeEnHistorial(textoVale, telCliente, pedido) {
+      try {
+        const hist = JSON.parse(localStorage.getItem('vales_historial_local') || '[]');
+        const hoy = new Date().toISOString().split('T')[0];
+        const duplicado = hist.find(h => h.fecha === hoy && h.tel === telCliente && h.pedido === pedido && telCliente);
+        if (duplicado) {
+          alertaElegante('⚠️ Posible Vale Duplicado', `Ya registraste hoy un vale para el teléfono ${telCliente} con "${pedido}". Revisa antes de enviarlo.`, 'warning');
+        }
+        hist.unshift({ fecha: hoy, tel: telCliente || '', pedido: pedido || '', texto: textoVale, ts: Date.now() });
+        const recortado = hist.slice(0, 50);
+        const jsonStr = JSON.stringify(recortado);
+        localStorage.setItem('vales_historial_local', jsonStr);
+        guardarEnIDB('vales_historial_local', jsonStr);
+      } catch (e) {}
+    }
+
+    // Inicializar iconos Lucide cuando esté disponible
+    document.addEventListener('DOMContentLoaded', () => {
+      if (typeof lucide !== 'undefined' && lucide.createIcons) {
+        lucide.createIcons();
+      }
+    });
 
     // Hook para detectar múltiples vales al pegar en el textarea
     document.addEventListener('DOMContentLoaded', () => {
