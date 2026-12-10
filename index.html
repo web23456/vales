@@ -1709,6 +1709,9 @@
         mostrarToast(`📅 Fecha fuera de rango corregida automáticamente a hoy (${fCheckM.fecha}).`);
       }
 
+      // Recalcular siempre el total oficial (productos + devolver + mensajería CUP) antes de enviar
+      recalcularTotalMensajeria();
+
       const e = '🪀'; // Yoyo oficial para Mensajería
       const nota = document.getElementById('m-nota').value.trim();
 
@@ -1792,6 +1795,9 @@
         document.getElementById("r-fecha").value = fCheckR.fecha;
         mostrarToast(`📅 Fecha fuera de rango corregida automáticamente a hoy (${fCheckR.fecha}).`);
       }
+
+      // Recalcular siempre el total oficial (solo productos, sin mensajería) antes de enviar
+      recalcularPreciosYTotales('r');
 
       const e = '🏠'; // Casa oficial para Recoger en el Local
       const nota = document.getElementById('r-nota').value.trim();
@@ -2260,7 +2266,7 @@
       listEl.innerHTML = (log.length ? log : ['Diseño oficial aplicado y estructura verificada.']).map(m => `<li>${m}</li>`).join('');
       logContainer.style.display = 'block';
 
-      const alertas = auditarValeDetectado({ fecha, nombre, telCli, telGestor, dirCli });
+      const alertas = auditarValeDetectado({ fecha, nombre, telCli, telGestor, dirCli, esRecoger, pago, precioArt, precioMen, total });
       const auditBox = document.getElementById('import-audit-box');
       const auditList = document.getElementById('import-audit-list');
       if (auditBox && auditList) {
@@ -2379,7 +2385,58 @@
           alertas.push(`📍 Municipio detectado: ${geo.municipio} (por "${geo.lugar}").`);
         }
       }
+
+      // Auditoría matemática del Total a Recoger (Productos + Mensajería en Mensajería; solo Productos en Recoger)
+      const errMat = verificarMatematicaTotalVale(datos);
+      if (errMat) {
+        alertas.push(errMat);
+      }
       return alertas;
+    }
+
+    function verificarMatematicaTotalVale(datos) {
+      if (!datos || !datos.precioArt || !datos.total) return null;
+      const esRecoger = !!datos.esRecoger;
+      const pagoTxt = String(datos.pago || '').toLowerCase();
+      const esMN = /\b(cup|mn|nacional|pesos?)\b/i.test(pagoTxt) && !/\busd\b/i.test(pagoTxt);
+
+      // Extraer suma de precios de artículos (ignorando equivalentes entre paréntesis)
+      const sinPar = String(datos.precioArt).replace(/\([^)]*\)/g, ' ');
+      const numsArt = (sinPar.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/g) || []).map(n => esMN ? parsearMontoCUP(n) : (parseFloat(n.replace(',', '.')) || 0)).filter(n => n > 0);
+      if (numsArt.length === 0) return null;
+      const sumaArt = numsArt.reduce((a, b) => a + b, 0);
+
+      // Mensajería en CUP (solo en Mensajería, nunca en Recoger)
+      let mensCUP = 0;
+      if (!esRecoger && datos.precioMen && !/^(?:no|ningun|0)$/i.test(datos.precioMen.trim())) {
+        const mMens = String(datos.precioMen).match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
+        if (mMens) mensCUP = parsearMontoCUP(mMens[0]);
+      }
+
+      const totalTxt = String(datos.total);
+      if (esMN) {
+        const mTot = totalTxt.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/g);
+        if (!mTot) return null;
+        // Tomar el número más grande como total final en CUP
+        const totalNum = Math.max(...mTot.map(parsearMontoCUP));
+        const esperado = Math.round(sumaArt + mensCUP);
+        if (sumaArt >= 100 && totalNum > 0 && Math.abs(totalNum - esperado) > 50) {
+          return `🧮 Total a Recoger no cuadra: dice ${totalNum.toLocaleString('es-ES')} CUP, pero ${esRecoger ? 'productos' : 'productos + mensajería'} = ${esperado.toLocaleString('es-ES')} CUP.`;
+        }
+      } else {
+        // Modo USD: verificar parte en USD y presencia de mensajería CUP si aplica
+        const mTotUSD = totalTxt.match(/(\d+(?:[.,]\d+)?)\s*(?:usd|\$)?/i);
+        if (mTotUSD) {
+          const totUSD = parseFloat(mTotUSD[1].replace(',', '.')) || 0;
+          if (totUSD > 0 && Math.abs(totUSD - sumaArt) > 0.5 && !/mas|\+|devolver/i.test(totalTxt)) {
+            return `🧮 Total a Recoger en USD no cuadra: dice ${totUSD} USD, pero la suma de artículos es ${sumaArt} USD${mensCUP > 0 ? ` (+ ${mensCUP.toLocaleString('es-ES')} CUP de mensajería)` : ''}.`;
+          }
+        }
+        if (!esRecoger && mensCUP > 0 && !totalTxt.includes(String(mensCUP)) && !totalTxt.includes(mensCUP.toLocaleString('es-ES'))) {
+          return `🧮 Falta sumar la mensajería (${mensCUP.toLocaleString('es-ES')} CUP) en el Total a Recoger.`;
+        }
+      }
+      return null;
     }
 
     // =========================================================================
