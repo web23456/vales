@@ -39,19 +39,32 @@
       -webkit-tap-highlight-color: transparent;
     }
 
+    html {
+      background-color: #050505;
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       background-color: var(--bg-dark);
       color: #ffffff;
+      width: 100%;
+      max-width: 430px;
       min-height: 100vh;
+      margin: 0 auto;
       padding-bottom: 50px;
+      position: relative;
+      box-shadow: 0 0 45px rgba(0, 0, 0, 0.9);
+      border-left: 1px solid #222;
+      border-right: 1px solid #222;
+      overflow-x: hidden;
     }
 
     /* Header con estilo idéntico a Primera Mano (mismo ancho en escritorio y celular) */
     header {
-      max-width: 440px;
       width: 100%;
-      margin: 0 auto;
       text-align: center;
       padding: 20px 15px 14px 15px;
       background: linear-gradient(to right, #000000, #1a0f00, #000000);
