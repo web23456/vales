@@ -13,6 +13,7 @@
   <link rel="icon" type="image/png" href="icons/icon-192.png">
 
   <!-- Bibliotecas profesionales (cacheadas por sw.js para uso 100% offline) -->
+  <script src="https://cdn.jsdelivr.net/npm/decimal.js@10.4.3/decimal.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js" defer></script>
@@ -2134,7 +2135,7 @@
         dirCli: buscar([/^Direcci[oó]n\s+del\s+clien[te]*\s*:?\s*(.*)$/i, /^Direcci[oó]n\s*:?\s*(.*)$/i], true),
         pedido: buscar([/^Pedido\s*:?\s*(.*)$/i, /^Producto\s*:?\s*(.*)$/i, /^Art[ií]culo\s*:?\s*(.*)$/i], true),
         cantidad: buscar([/^Cantidad\s*:?\s*(.*)$/i]),
-        precioArt: buscar([/^Precio\s+del\s+art[ií]culo\s*:?\s*(.*)$/i, /^Precio\s*:?\s*(.*)$/i]),
+        precioArt: buscar([/^Precio\s+del\s+art[ií]culo\s*:?\s*(.*)$/i, /^Precio\s*:\s*(.*)$/i]),
         pago: buscar([/^M[eé]todo\s+de\s+pago\s*:?\s*(.*)$/i, /^Pago\s*:?\s*(.*)$/i]),
         precioMen: buscar([/^Precio\s+de\s+la\s+mensajer[ií]a\s*:?\s*(.*)$/i, /^Mensajer[ií]a\s*:?\s*(.*)$/i]),
         total: buscar([/^Total\s+a\s+Reco[jg]er\s*:?\s*(.*)$/i, /^Total\s*:?\s*(.*)$/i]),
@@ -2400,40 +2401,76 @@
       const pagoTxt = String(datos.pago || '').toLowerCase();
       const esMN = /\b(cup|mn|nacional|pesos?)\b/i.test(pagoTxt) && !/\busd\b/i.test(pagoTxt);
 
-      // Extraer suma de precios de artículos (ignorando equivalentes entre paréntesis)
-      const sinPar = String(datos.precioArt).replace(/\([^)]*\)/g, ' ');
-      const numsArt = (sinPar.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/g) || []).map(n => esMN ? parsearMontoCUP(n) : (parseFloat(n.replace(',', '.')) || 0)).filter(n => n > 0);
-      if (numsArt.length === 0) return null;
-      const sumaArt = numsArt.reduce((a, b) => a + b, 0);
+      // Aritmética exacta con Decimal.js (fallback seguro a Number si aún no está cacheado)
+      const decAdd = (a, b) => (typeof Decimal !== 'undefined') ? new Decimal(a).plus(b).toNumber() : (a + b);
+      const decMul = (a, b) => (typeof Decimal !== 'undefined') ? new Decimal(a).times(b).toNumber() : (a * b);
 
-      // Mensajería en CUP (solo en Mensajería, nunca en Recoger)
-      let mensCUP = 0;
-      if (!esRecoger && datos.precioMen && !/^(?:no|ningun|0)$/i.test(datos.precioMen.trim())) {
-        const mMens = String(datos.precioMen).match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
-        if (mMens) mensCUP = parsearMontoCUP(mMens[0]);
+      // Extraer cantidades (ej: "2,2,1y1" -> [2,2,1,1], "1+1" -> [2])
+      let cants = [];
+      if (datos.cantidad) {
+        cants = (String(datos.cantidad).match(/\d+/g) || []).map(x => parseInt(x, 10)).filter(x => x > 0);
+      }
+
+      // Extraer precios de artículos (ignorando paréntesis)
+      const sinPar = String(datos.precioArt).replace(/\([^)]*\)/g, ' ');
+      const numsArt = (sinPar.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/g) || [])
+        .map(n => esMN ? parsearMontoCUP(n) : (parseFloat(n.replace(',', '.')) || 0))
+        .filter(n => n > 0);
+      if (numsArt.length === 0) return null;
+
+      // Calcular sumaArt multiplicando por cantidad cuando corresponda
+      let sumaArt = 0;
+      if (numsArt.length === 1 && cants.length >= 1) {
+        const totalCant = cants.reduce((a, b) => a + b, 0);
+        sumaArt = decMul(numsArt[0], totalCant);
+      } else if (numsArt.length === cants.length) {
+        for (let i = 0; i < numsArt.length; i++) sumaArt = decAdd(sumaArt, decMul(numsArt[i], cants[i]));
+      } else {
+        sumaArt = numsArt.reduce((a, b) => decAdd(a, b), 0);
+      }
+
+      // Dinero a devolver (USD o CUP)
+      let devUSD = 0, devCUP = 0;
+      if (datos.devolver && !/^(?:no|ningun[oa]?|nada|0|-)$/i.test(String(datos.devolver).trim())) {
+        const mDev = String(datos.devolver).match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
+        if (mDev) {
+          if (/\b(cup|mn|pesos?)\b/i.test(String(datos.devolver))) devCUP = parsearMontoCUP(mDev[0]);
+          else devUSD = parseFloat(mDev[0].replace(',', '.')) || 0;
+        }
+      }
+
+      // Mensajería (distingue USD vs CUP; nunca en Recoger)
+      let mensCUP = 0, mensUSD = 0;
+      if (!esRecoger && datos.precioMen && !/^(?:no|ningun|0)$/i.test(String(datos.precioMen).trim())) {
+        const menStr = String(datos.precioMen);
+        const mMens = menStr.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/);
+        if (mMens) {
+          if (/\busd\b/i.test(menStr) && !/\bcup\b/i.test(menStr)) mensUSD = parseFloat(mMens[0].replace(',', '.')) || 0;
+          else mensCUP = parsearMontoCUP(mMens[0]);
+        }
       }
 
       const totalTxt = String(datos.total);
       if (esMN) {
         const mTot = totalTxt.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/g);
         if (!mTot) return null;
-        // Tomar el número más grande como total final en CUP
         const totalNum = Math.max(...mTot.map(parsearMontoCUP));
-        const esperado = Math.round(sumaArt + mensCUP);
-        if (sumaArt >= 100 && totalNum > 0 && Math.abs(totalNum - esperado) > 50) {
+        const esperado = Math.round(decAdd(decAdd(sumaArt, devCUP), mensCUP));
+        if (sumaArt >= 100 && totalNum > 0 && Math.abs(totalNum - esperado) > 100) {
           return `🧮 Total a Recoger no cuadra: dice ${totalNum.toLocaleString('es-ES')} CUP, pero ${esRecoger ? 'productos' : 'productos + mensajería'} = ${esperado.toLocaleString('es-ES')} CUP.`;
         }
       } else {
-        // Modo USD: verificar parte en USD y presencia de mensajería CUP si aplica
         const mTotUSD = totalTxt.match(/(\d+(?:[.,]\d+)?)\s*(?:usd|\$)?/i);
         if (mTotUSD) {
           const totUSD = parseFloat(mTotUSD[1].replace(',', '.')) || 0;
-          if (totUSD > 0 && Math.abs(totUSD - sumaArt) > 0.5 && !/mas|\+|devolver/i.test(totalTxt)) {
-            return `🧮 Total a Recoger en USD no cuadra: dice ${totUSD} USD, pero la suma de artículos es ${sumaArt} USD${mensCUP > 0 ? ` (+ ${mensCUP.toLocaleString('es-ES')} CUP de mensajería)` : ''}.`;
+          const espConDev = decAdd(decAdd(sumaArt, devUSD), mensUSD);
+          const espSinDev = decAdd(sumaArt, mensUSD);
+          if (totUSD > 0 && Math.abs(totUSD - espConDev) > 1 && Math.abs(totUSD - espSinDev) > 1 && !/\bo\b|dependencia/i.test(totalTxt)) {
+            return `🧮 Total a Recoger en USD no cuadra: dice ${totUSD} USD, pero el cálculo esperado es ${espConDev} USD${mensCUP > 0 ? ` (+ ${mensCUP.toLocaleString('es-ES')} CUP de mensajería)` : ''}.`;
           }
         }
-        if (!esRecoger && mensCUP > 0 && !totalTxt.includes(String(mensCUP)) && !totalTxt.includes(mensCUP.toLocaleString('es-ES'))) {
-          return `🧮 Falta sumar la mensajería (${mensCUP.toLocaleString('es-ES')} CUP) en el Total a Recoger.`;
+        if (!esRecoger && mensCUP > 0 && !/\b(cup|mn)\b/i.test(totalTxt) && !totalTxt.includes(String(mensCUP))) {
+          return `🧮 Falta incluir la mensajería (${mensCUP.toLocaleString('es-ES')} CUP) en el Total a Recoger.`;
         }
       }
       return null;
