@@ -2140,10 +2140,18 @@
         notasExtra: []
       };
 
-      // Conservar cualquier nota o línea adicional que el usuario haya escrito (NUNCA borrarla)
+      // Solo guardar en notasExtra verdaderas notas de entrega/horario/aviso (NUNCA campos del vale)
+      const esNotaImportanteReal = (l) => {
+        if (!l || l.length < 5) return false;
+        if (esEtiquetaConocida(l) || /^Factura\s+/i.test(l)) return false;
+        return /^(?:importante|ojo+|nota|aviso|imag[ií]nate)\s*:?/i.test(l) ||
+          /\b(entregar|entrega|antes\s+de\s+las|despu[eé]s\s+de\s+las|entre\s+las|llamar\s+al\s+cliente|llamar\s+antes|confirmar\s+su\s+estancia|lo\s+m[aá]s\s+pronto|horario|en\s+la\s+ma[ñn]ana|en\s+la\s+tarde|mediod[ií]a)\b/i.test(l);
+      };
+
       lineasLimpias.forEach((l, idx) => {
-        if (!lineasUsadas.has(idx) && !/^Factura\s+a\s+llenar/i.test(l) && !/^Factura\s*-/i.test(l)) {
-          res.notasExtra.push(l);
+        if (!lineasUsadas.has(idx) && esNotaImportanteReal(l)) {
+          const notaLimpia = l.replace(/^(?:importante|nota|aviso)\s*:\s*/i, '').trim();
+          if (notaLimpia) res.notasExtra.push(notaLimpia);
         }
       });
 
