@@ -2534,14 +2534,42 @@
         }
       }
 
+      // Extraer Valor del dólar si existe (solo para convertir valor del producto USD -> CUP)
+      let tasaDolar = 0;
+      const mTasa = String(datos.valorDolar || datos.textoCompleto || '').match(/(?:valor\s+del\s+d[oó]lar|tasa|toque)?\s*[:=]?\s*(\d{3,4})/i);
+      if (datos.valorDolar) {
+        const mTD = String(datos.valorDolar).match(/\d{3,4}/);
+        if (mTD) tasaDolar = parseInt(mTD[0], 10) || 0;
+      } else if (mTasa && /(?:valor\s+del\s+d[oó]lar|tasa|toque)/i.test(String(datos.textoCompleto || ''))) {
+        tasaDolar = parseInt(mTasa[1], 10) || 0;
+      }
+
       const totalTxt = String(datos.total);
       if (esMN) {
         const mTot = totalTxt.match(/\d+(?:[.,\s]\d{3})*(?:[.,]\d+)?/g);
         if (!mTot) return null;
         const totalNum = Math.max(...mTot.map(parsearMontoCUP));
-        const esperado = Math.round(decAdd(decAdd(sumaArt, devCUP), mensCUP));
-        if (sumaArt >= 100 && totalNum > 0 && Math.abs(totalNum - esperado) > 100) {
-          return `🧮 Total a Recoger no cuadra: dice ${totalNum.toLocaleString('es-ES')} CUP, pero ${esRecoger ? 'productos' : 'productos + mensajería'} = ${esperado.toLocaleString('es-ES')} CUP.`;
+        // Si el precio del artículo vino en USD (< 1000) y hay Valor del dólar, convertir SOLO el producto a CUP
+        const artEnCUP = (sumaArt < 1000 && tasaDolar >= 100) ? Math.round(decMul(sumaArt, tasaDolar)) : sumaArt;
+        const esperadoUnificado = Math.round(decAdd(decAdd(artEnCUP, devCUP), mensCUP));
+        const esperadoSoloProd = Math.round(decAdd(artEnCUP, devCUP));
+        if (artEnCUP >= 100 && totalNum > 0 && Math.abs(totalNum - esperadoUnificado) > 150 && Math.abs(totalNum - esperadoSoloProd) > 150) {
+          return `🧮 Total a Recoger en CUP no cuadra: dice ${totalNum.toLocaleString('es-ES')} CUP, pero ${esRecoger ? 'productos' : 'productos + mensajería unificados'} = ${esperadoUnificado.toLocaleString('es-ES')} CUP.`;
+        }
+      } else if (detMon.moneda === 'MIXTA') {
+        // En pago mixto (USD + CUP), validar si hay tasa del dólar disponible
+        if (tasaDolar >= 100 && sumaArt > 0) {
+          const mUSD = totalTxt.match(/(\d+(?:[.,]\d+)?)\s*usd/i);
+          const usdPagado = mUSD ? (parseFloat(mUSD[1].replace(',', '.')) || 0) : 0;
+          const numsCup = (totalTxt.replace(/\d+(?:[.,]\d+)?\s*usd/gi, ' ').match(/\d+(?:[.,\s]\d{3})*/g) || []).map(parsearMontoCUP).filter(n => n >= 100);
+          const cupPagado = numsCup.length ? Math.max(...numsCup) : 0;
+          if (usdPagado > 0 && cupPagado > 0) {
+            const eqSolo = usdPagado + (cupPagado / tasaDolar);
+            const eqMenosMens = usdPagado + (Math.max(0, cupPagado - mensCUP) / tasaDolar);
+            if (Math.abs(eqSolo - sumaArt) > 3 && Math.abs(eqMenosMens - sumaArt) > 3) {
+              return `🧮 Pago mixto posible descuadre: ${usdPagado} USD + ${cupPagado.toLocaleString('es-ES')} CUP (@ ${tasaDolar}) vs artículos ${sumaArt} USD.`;
+            }
+          }
         }
       } else {
         const mTotUSD = totalTxt.match(/(\d+(?:[.,]\d+)?)\s*(?:usd|\$)?/i);
