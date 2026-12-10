@@ -46,8 +46,11 @@
       padding-bottom: 50px;
     }
 
-    /* Header con estilo idéntico a Primera Mano */
+    /* Header con estilo idéntico a Primera Mano (mismo ancho en escritorio y celular) */
     header {
+      max-width: 440px;
+      width: 100%;
+      margin: 0 auto;
       text-align: center;
       padding: 20px 15px 14px 15px;
       background: linear-gradient(to right, #000000, #1a0f00, #000000);
@@ -80,9 +83,10 @@
     }
 
     .container {
-      max-width: 650px;
+      max-width: 440px;
+      width: 100%;
       margin: 0 auto;
-      padding: 16px;
+      padding: 14px;
     }
 
     /* Barra de estado y actualización */
@@ -916,7 +920,7 @@
 
   <!-- Modal Visualizador de Tarifas y Notas Guardadas -->
   <div id="modal-ver-tarifas" class="modal-overlay">
-    <div class="modal-box" style="max-width: 600px; max-height: 88vh; display: flex; flex-direction: column;">
+    <div class="modal-box" style="max-width: 440px; max-height: 88vh; display: flex; flex-direction: column;">
       <button class="modal-close" onclick="cerrarModalVerTarifas()">×</button>
       <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">
         <span style="font-size:1.4rem;">💬</span>
@@ -944,7 +948,7 @@
 
   <!-- Modal Importar y Corregir Vale -->
   <div id="modal-importar" class="modal-overlay">
-    <div class="modal-box" style="max-width: 600px; max-height: 92vh; overflow-y: auto;">
+    <div class="modal-box" style="max-width: 440px; max-height: 92vh; overflow-y: auto;">
       <button class="modal-close" onclick="cerrarModalImportar()">×</button>
       <h3>📥 Pegar, Corregir y Desglosar Vale</h3>
       <p style="color:#aaa; font-size:0.85rem; margin-bottom:15px; text-align:center;">
@@ -2087,8 +2091,8 @@
         precioMen: buscar([/^Precio\s+de\s+la\s+mensajer[ií]a\s*:?\s*(.*)$/i, /^Mensajer[ií]a\s*:?\s*(.*)$/i]),
         total: buscar([/^Total\s+a\s+Reco[jg]er\s*:?\s*(.*)$/i, /^Total\s*:?\s*(.*)$/i]),
         devolver: buscar([/^Dinero\s+a\s+devolver\s*:?\s*(.*)$/i, /^Devolver\s*:?\s*(.*)$/i]),
-        gestor: buscar([/^Nombre\s+del\s+gestor\s*:?\s*(.*)$/i, /^Gestor\s*:?\s*(.*)$/i]),
-        telGestor: buscar([/^[#]?(?:De\s+)?Tel[eé]fono\s+del\s+Gestor\s*:?\s*(.*)$/i]),
+        gestor: buscar([/^Nombre\s+del\s+(?:gestor|comercial)\s*:?\s*(.*)$/i, /^(?:Gestor|Comercial)\s*:?\s*(.*)$/i]),
+        telGestor: buscar([/^[#]?\s*(?:De\s+)?Tel[eé]fono\s+del\s+(?:Gestor|Comercial)\s*:?\s*(.*)$/i]),
         descGestor: buscar([/^Descontar\s+al\s+gestor\s*:?\s*(.*)$/i]),
         dirLocal: buscar([/^Direcci[oó]n\s+del\s+local\s*:?\s*(.*)$/i], true),
         notasExtra: []
