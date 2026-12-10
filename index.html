@@ -2387,6 +2387,10 @@
         }
       }
 
+      // Detección inteligente de moneda (CUP / USD / MIXTA)
+      const detMon = detectarMonedaInteligente(datos);
+      alertas.push(`💱 Moneda detectada: ${detMon.etiqueta}`);
+
       // Auditoría matemática del Total a Recoger (Productos + Mensajería en Mensajería; solo Productos en Recoger)
       const errMat = verificarMatematicaTotalVale(datos);
       if (errMat) {
@@ -2395,11 +2399,35 @@
       return alertas;
     }
 
+    function detectarMonedaInteligente(datos) {
+      const pagoTxt = String((datos && datos.pago) || '').toLowerCase();
+      const artTxt = String((datos && datos.precioArt) || '').toLowerCase();
+      const totTxt = String((datos && datos.total) || '').toLowerCase();
+      const fullTxt = String((datos && datos.textoCompleto) || '').toLowerCase();
+
+      const diceMixta = /\bmixt[ao]\b/i.test(pagoTxt);
+      const diceMNEnPago = /\b(cup|mn|moneda\s+nacional|nacional|pesos?|toque|transferencia\s+cup)\b/i.test(pagoTxt);
+      const diceUSDEnPago = /\b(usd|d[oó]lar(?:es)?|zelle|mlc|eur)\b/i.test(pagoTxt);
+      const tieneTasaDolar = /(?:valor\s+del\s+d[oó]lar|tasa|toque)\s*[:=]?\s*(\d{3,4})/i.test(fullTxt);
+
+      // Revisar magnitudes numéricas en Total/Artículo si el método de pago es ambiguo
+      const numsTot = (totTxt.match(/\d+(?:[.,\s]\d{3})*/g) || []).map(parsearMontoCUP);
+      const maxTot = numsTot.length ? Math.max(...numsTot) : 0;
+
+      if (diceMixta || (diceMNEnPago && diceUSDEnPago)) {
+        return { moneda: 'MIXTA', etiqueta: '🔄 Mixta (USD + CUP)' };
+      }
+      if (diceMNEnPago || (!diceUSDEnPago && (tieneTasaDolar || (/\b(cup|mn)\b/i.test(artTxt) && !/\busd\b/i.test(artTxt)) || (maxTot >= 1000 && !/\busd\b/i.test(totTxt))))) {
+        return { moneda: 'CUP', etiqueta: '🇨🇺 Moneda Nacional (CUP)' };
+      }
+      return { moneda: 'USD', etiqueta: '💵 Dólares (USD)' };
+    }
+
     function verificarMatematicaTotalVale(datos) {
       if (!datos || !datos.precioArt || !datos.total) return null;
       const esRecoger = !!datos.esRecoger;
-      const pagoTxt = String(datos.pago || '').toLowerCase();
-      const esMN = /\b(cup|mn|nacional|pesos?)\b/i.test(pagoTxt) && !/\busd\b/i.test(pagoTxt);
+      const detMon = detectarMonedaInteligente(datos);
+      const esMN = detMon.moneda === 'CUP';
 
       // Aritmética exacta con Decimal.js (fallback seguro a Number si aún no está cacheado)
       const decAdd = (a, b) => (typeof Decimal !== 'undefined') ? new Decimal(a).plus(b).toNumber() : (a + b);
@@ -3053,18 +3081,23 @@
         log.push(`Precios individuales asignados y sumados automáticamente (${listaPreciosExtraidos.join(' + ')} USD)`);
       }
 
-      // Método de pago selector
-      if (valPago) {
+      // Método de pago selector (usa detector inteligente de moneda CUP / USD / MIXTA)
+      const monDetectada = detectarMonedaInteligente(campos);
+      {
         let pSel = document.getElementById(`${pref}-pago`);
-        let pVal = valPago.toLowerCase();
-        if (pVal.includes('nacional') || pVal.includes('cup') || pVal.includes('toque')) {
+        if (monDetectada.moneda === 'CUP') {
           pSel.value = 'Moneda nacional 10 pesos por encima del toque';
-        } else if (pVal.includes('mix')) {
+        } else if (monDetectada.moneda === 'MIXTA') {
           pSel.value = 'Mixta USD MN';
         } else {
           pSel.value = 'USD';
         }
         toggleOpcionToque(pref);
+      }
+      const descuadreImp = verificarMatematicaTotalVale(campos);
+      if (descuadreImp) {
+        log.push(descuadreImp);
+        alertaElegante('⚠️ Descuadre Detectado', descuadreImp, 'warning');
       }
 
       if (tipoVale === 'mensajeria') {
