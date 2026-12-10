@@ -1,5 +1,5 @@
 // Versión de caché dinámica: cada vez que actualices el código, cambia este número
-const CACHE_VERSION = 'v4.4.0';
+const CACHE_VERSION = 'v4.5.0';
 const CACHE_NAME = `vales-primera-mano-${CACHE_VERSION}`;
 
 const ASSETS_TO_CACHE = [
@@ -11,6 +11,7 @@ const ASSETS_TO_CACHE = [
 ];
 
 const EXTERNAL_LIBS_TO_CACHE = [
+  'https://cdn.jsdelivr.net/npm/decimal.js@10.4.3/decimal.min.js',
   'https://cdn.jsdelivr.net/npm/dayjs@1.11.13/dayjs.min.js',
   'https://cdn.jsdelivr.net/npm/@orama/orama@2.0.22/dist/index.js',
   'https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js',
